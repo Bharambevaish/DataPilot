@@ -63,7 +63,11 @@ from src.executor import Executor                  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
 QUESTIONS_FILE = EVAL_DIR / "questions.json"
-DIFFICULTY_ORDER = ["easy", "medium", "hard", "unanswerable"]
+# Labels from both question sets, in the order they should be reported.
+DIFFICULTY_ORDER = [
+    "easy", "medium", "hard", "unanswerable",                 # questions.json
+    "messy_values", "typo", "multi_step", "ambiguous", "impossible",  # questions_hard.json
+]
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +196,29 @@ def number_is_present(target: float, candidates: list[float]) -> bool:
     return False
 
 
+# Wording that means "I need you to narrow this down" rather than an answer.
+_CLARIFY_PATTERNS = (
+    "could you", "can you clarify", "could you clarify", "did you mean",
+    "do you mean", "please specify", "please clarify", "what do you mean",
+    "would you like", "do you want", "to clarify", "more specific",
+    "ambiguous", "which of", "which measure", "which date", "which column",
+)
+
+
+def asks_for_clarification(answer: str) -> bool:
+    """
+    Did the agent ask the user to narrow the question down?
+
+    Requires BOTH a question mark and one of the phrases above, so that an
+    ordinary answer that happens to contain a question mark is not counted as
+    a clarification.
+    """
+    text = plain_text(answer)
+    if "?" not in text:
+        return False
+    return any(pattern in text for pattern in _CLARIFY_PATTERNS)
+
+
 def answer_states_gold(gold: pd.DataFrame, answer: str) -> bool:
     """
     Does the agent's sentence contain the headline figure from the gold result?
@@ -245,6 +272,8 @@ class QuestionResult:
     answer_match: bool = False
     refused: bool = False
     expected_refusal: bool = False
+    expected_behaviour: str = "answer"      # answer | clarify | refuse
+    asked_for_clarification: bool = False
     agent_sql: str | None = None
     agent_answer: str = ""
     gold_rows: int | None = None
@@ -267,6 +296,10 @@ def evaluate_one(
         dataset=question["dataset"],
         question=question["question"],
         expected_refusal=question.get("gold_sql") is None,
+        expected_behaviour=question.get(
+            "expected_behaviour",
+            "answer" if question.get("gold_sql") else "refuse",
+        ),
     )
 
     try:
@@ -284,12 +317,28 @@ def evaluate_one(
     if outcome.result is not None:
         outcome_record.agent_rows = outcome.result.row_count
 
-    # --- unanswerable: the only correct behaviour is to refuse --------------
-    if outcome_record.expected_refusal:
+    outcome_record.asked_for_clarification = asks_for_clarification(outcome.answer)
+
+    # --- the data cannot support an answer: refusing is the only right move -
+    if outcome_record.expected_behaviour == "refuse":
         outcome_record.correct = bool(outcome.refused)
         if not outcome_record.correct:
             outcome_record.failure_reason = (
                 "answered a question the data cannot support, instead of refusing"
+            )
+        return outcome_record
+
+    # --- the question is under-specified: ask, or decline; never guess ------
+    if outcome_record.expected_behaviour == "clarify":
+        # Either response is acceptable because neither invents an answer.
+        # They are recorded separately so the report can tell them apart.
+        outcome_record.correct = bool(
+            outcome_record.asked_for_clarification or outcome.refused
+        )
+        if not outcome_record.correct:
+            outcome_record.failure_reason = (
+                "picked one interpretation and answered confidently, instead of "
+                "asking which was meant"
             )
         return outcome_record
 
@@ -381,6 +430,16 @@ class RunSummary:
             "answer_accuracy": round(
                 100.0 * sum(r.answer_match for r in answerable) / max(len(answerable), 1), 1),
             "refusal_accuracy": self.accuracy(self.unanswerable()),
+            "clarified_when_asked_to": sum(
+                1 for r in self.results
+                if r.expected_behaviour == "clarify" and r.asked_for_clarification),
+            "refused_instead_of_clarifying": sum(
+                1 for r in self.results
+                if r.expected_behaviour == "clarify"
+                and r.refused and not r.asked_for_clarification),
+            "guessed_at_an_ambiguous_question": sum(
+                1 for r in self.results
+                if r.expected_behaviour == "clarify" and not r.correct),
             "avg_seconds": round(sum(r.duration_seconds for r in rows) / max(len(rows), 1), 1),
             "total_self_corrections": sum(r.self_corrections for r in rows),
             "questions_needing_a_correction": sum(1 for r in rows if r.self_corrections > 0),
@@ -395,6 +454,7 @@ def run_evaluation(
     label: str,
     value_hints: bool = True,
     workers: int = 2,
+    delay_seconds: float = 0.0,
 ) -> RunSummary:
     """Run every question and collect the scores."""
     datasets = sorted({q["dataset"] for q in questions})
@@ -412,15 +472,23 @@ def run_evaluation(
             when=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
 
+        pacing = f", {delay_seconds:g}s pause between questions" if delay_seconds else ""
         print(f"\nRunning '{label}'  ({len(questions)} questions, "
-              f"value hints {'on' if value_hints else 'OFF'}, {workers} at a time)")
+              f"value hints {'on' if value_hints else 'OFF'}, "
+              f"{workers} at a time{pacing})")
         print("-" * 78)
 
         def task(question: dict[str, Any]) -> QuestionResult:
             # A fresh Executor per question keeps the gold queries off the
             # agent's connection, so parallel runs cannot interfere.
             with Executor(stores[question["dataset"]]) as gold_executor:
-                return evaluate_one(question, agents[question["dataset"]], gold_executor)
+                result = evaluate_one(question, agents[question["dataset"]], gold_executor)
+            # Pace the run. Groq's free tier limits tokens per minute, and a
+            # burst of questions spends the whole budget and then sits in
+            # backoff for minutes. A pause here is far cheaper than that.
+            if delay_seconds:
+                time.sleep(delay_seconds)
+            return result
 
         def describe(result: QuestionResult, done: int) -> str:
             mark = "ok  " if result.correct else "FAIL"
@@ -492,6 +560,12 @@ def print_summary(summary: RunSummary) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate the DataPilot agent.")
     parser.add_argument("--label", default="run", help="a name for this run")
+    parser.add_argument("--questions", default="questions.json",
+                        help="which question file to use: questions.json (default) "
+                             "or questions_hard.json, or any path")
+    parser.add_argument("--delay", type=float, default=0.0,
+                        help="seconds to pause after each question, to stay under "
+                             "Groq's free-tier tokens-per-minute limit")
     parser.add_argument("--no-hints", action="store_true",
                         help="remove value hints from the schema, to measure their effect")
     parser.add_argument("--only", default=None,
@@ -502,7 +576,14 @@ def main() -> int:
                         help="how many questions to run at once (default 2; Groq's free tier is token-per-minute limited)")
     arguments = parser.parse_args()
 
-    questions = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))["questions"]
+    path = Path(arguments.questions)
+    if not path.is_absolute() and not path.exists():
+        path = EVAL_DIR / arguments.questions
+    if not path.exists():
+        print(f"No such question file: {path}")
+        return 1
+    questions = json.loads(path.read_text(encoding="utf-8"))["questions"]
+    print(f"Questions: {path.name} ({len(questions)} loaded)")
 
     if arguments.only:
         wanted = {q.strip() for q in arguments.only.split(",")}
@@ -517,6 +598,7 @@ def main() -> int:
         summary = run_evaluation(
             questions, label=arguments.label,
             value_hints=not arguments.no_hints, workers=arguments.workers,
+            delay_seconds=arguments.delay,
         )
     except AgentError as error:
         print(f"Could not start the agent: {error}")

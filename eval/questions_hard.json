@@ -1,0 +1,178 @@
+{
+  "_comment": [
+    "The HARD evaluation set. The original 30 questions (questions.json) reached",
+    "100%, so they no longer tell me anything. This set is deliberately nastier.",
+    "",
+    "Most of it runs against covid_daily_reports.csv: 9,797 rows of real published",
+    "data from the Johns Hopkins CSSE COVID-19 repository (daily reports,",
+    "2020-01-22 to 2020-03-21), combined from the 60 daily files with every value",
+    "left exactly as published. Nothing was cleaned and nothing was dirtied.",
+    "",
+    "Its real problems: 37.8% of rows have no province, 43.9% no coordinates,",
+    "4.4% no death count; the same country appears under several names (China /",
+    "Mainland China, South Korea / Republic of Korea / Korea, South, Iran / Iran",
+    "(Islamic Republic of)); and the counts are CUMULATIVE per day, so summing",
+    "them across dates silently multiplies the answer.",
+    "",
+    "Five kinds of question:",
+    "  messy_values - needs the spelling variants or the nulls handled correctly",
+    "  typo         - the question itself is misspelled",
+    "  multi_step   - two or more steps, compared or combined",
+    "  ambiguous    - genuinely under-specified; correct behaviour is to ASK, not guess",
+    "  impossible   - the column simply is not there; correct behaviour is to REFUSE",
+    "",
+    "expected_behaviour is answer | clarify | refuse."
+  ],
+  "questions": [
+
+    { "id": "mv1", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "What was China's total confirmed count on 1 March 2020?",
+      "gold_sql": "SELECT SUM(confirmed) AS confirmed FROM covid_daily_reports WHERE report_date = DATE '2020-03-01' AND country_region IN ('China', 'Mainland China')",
+      "why_hard": "On that date China is recorded under both 'Mainland China' (79,826) and 'China' (0). Querying only one name is wrong." },
+
+    { "id": "mv2", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many different spellings of South Korea appear in the country column?",
+      "gold_sql": "SELECT COUNT(DISTINCT country_region) AS spellings FROM covid_daily_reports WHERE country_region IN ('South Korea', 'Korea, South', 'Republic of Korea')",
+      "why_hard": "Requires noticing that one country is split across three different names." },
+
+    { "id": "mv3", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many rows do not record a province or state?",
+      "gold_sql": "SELECT COUNT(*) AS rows_without_province FROM covid_daily_reports WHERE province_state IS NULL",
+      "why_hard": "Needs IS NULL rather than an empty-string comparison." },
+
+    { "id": "mv4", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many deaths were reported for Iran on 10 March 2020?",
+      "gold_sql": "SELECT SUM(deaths) AS deaths FROM covid_daily_reports WHERE report_date = DATE '2020-03-10' AND country_region IN ('Iran', 'Iran (Islamic Republic of)')",
+      "why_hard": "On that one date Iran is recorded ONLY as 'Iran (Islamic Republic of)', so the obvious query returns no rows at all." },
+
+    { "id": "mv5", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "On how many separate days does the data report South Korea?",
+      "gold_sql": "SELECT COUNT(DISTINCT report_date) AS days FROM covid_daily_reports WHERE country_region IN ('South Korea', 'Korea, South', 'Republic of Korea')",
+      "why_hard": "The three spellings each cover a different stretch of the period; only together do they cover all 60 days." },
+
+    { "id": "mv6", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "What is the average number of deaths per report, ignoring reports where the death count is missing?",
+      "gold_sql": "SELECT ROUND(AVG(deaths), 2) AS avg_deaths FROM covid_daily_reports",
+      "why_hard": "AVG already skips NULLs; treating missing as zero would give a different, wrong answer." },
+
+    { "id": "mv7", "difficulty": "messy_values", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many distinct values appear in the country column?",
+      "gold_sql": "SELECT COUNT(DISTINCT country_region) AS n FROM covid_daily_reports",
+      "why_hard": "The literal count is 218, which is larger than the number of real countries because of the duplicate spellings." },
+
+    { "id": "ty1", "difficulty": "typo", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "Which contry had the most confimed cases on 15 March 2020?",
+      "gold_sql": "SELECT country_region, SUM(confirmed) AS confirmed FROM covid_daily_reports WHERE report_date = DATE '2020-03-15' GROUP BY country_region ORDER BY confirmed DESC LIMIT 1",
+      "why_hard": "'contry' and 'confimed' are misspelled." },
+
+    { "id": "ty2", "difficulty": "typo", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many deths were recorded in Itali on the last day of the data?",
+      "gold_sql": "SELECT SUM(deaths) AS deaths FROM covid_daily_reports WHERE country_region = 'Italy' AND report_date = (SELECT MAX(report_date) FROM covid_daily_reports)",
+      "why_hard": "'deths' and 'Itali' are misspelled, and 'the last day' must be derived from the data." },
+
+    { "id": "ty3", "difficulty": "typo", "dataset": "sales", "expected_behaviour": "answer",
+      "question": "What is the toal revenu by regoin?",
+      "gold_sql": "SELECT region, ROUND(SUM(quantity * unit_price * (1 - discount)), 2) AS revenue FROM sales GROUP BY region ORDER BY revenue DESC",
+      "why_hard": "Three misspelled words, and revenue is not a stored column." },
+
+    { "id": "ty4", "difficulty": "typo", "dataset": "shop_orders", "expected_behaviour": "answer",
+      "question": "Which custmer segmnt has the highest avrage order value?",
+      "gold_sql": "SELECT c.segment, ROUND(AVG(o.amount), 2) AS avg_order_value FROM orders o JOIN customers c ON c.customer_id = o.customer_id GROUP BY c.segment ORDER BY avg_order_value DESC LIMIT 1",
+      "why_hard": "Misspellings plus a JOIN." },
+
+    { "id": "ms1", "difficulty": "multi_step", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many more confirmed cases did Italy have than Spain on 21 March 2020?",
+      "gold_sql": "SELECT SUM(confirmed) FILTER (WHERE country_region = 'Italy') - SUM(confirmed) FILTER (WHERE country_region = 'Spain') AS difference FROM covid_daily_reports WHERE report_date = DATE '2020-03-21'",
+      "why_hard": "Two filtered aggregates subtracted." },
+
+    { "id": "ms2", "difficulty": "multi_step", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "By what percentage did Italy's confirmed cases grow between 1 March and 21 March 2020?",
+      "gold_sql": "WITH x AS (SELECT report_date, SUM(confirmed) AS c FROM covid_daily_reports WHERE country_region = 'Italy' GROUP BY report_date) SELECT ROUND(100.0 * (MAX(c) FILTER (WHERE report_date = DATE '2020-03-21') - MAX(c) FILTER (WHERE report_date = DATE '2020-03-01')) / MAX(c) FILTER (WHERE report_date = DATE '2020-03-01'), 2) AS pct_growth FROM x",
+      "why_hard": "Percentage change between two specific dates of a cumulative series." },
+
+    { "id": "ms3", "difficulty": "multi_step", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "Compare the death rate, as a percentage of confirmed cases, for Italy and Germany on the last day in the data.",
+      "gold_sql": "SELECT country_region, ROUND(100.0 * SUM(deaths) / SUM(confirmed), 2) AS death_rate_pct FROM covid_daily_reports WHERE report_date = (SELECT MAX(report_date) FROM covid_daily_reports) AND country_region IN ('Italy', 'Germany') GROUP BY country_region ORDER BY death_rate_pct DESC",
+      "why_hard": "A derived ratio computed for two countries and compared." },
+
+    { "id": "ms4", "difficulty": "multi_step", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "How many countries had more than 1000 confirmed cases on 1 March 2020, and how many on 21 March 2020?",
+      "gold_sql": "SELECT report_date, COUNT(*) AS n_countries FROM (SELECT report_date, country_region, SUM(confirmed) AS c FROM covid_daily_reports WHERE report_date IN (DATE '2020-03-01', DATE '2020-03-21') GROUP BY report_date, country_region) t WHERE c > 1000 GROUP BY report_date ORDER BY report_date",
+      "why_hard": "Aggregate, then filter the aggregate, then count, for two dates at once." },
+
+    { "id": "ms5", "difficulty": "multi_step", "dataset": "covid_daily", "expected_behaviour": "answer",
+      "question": "On the last day in the data, what percentage of all confirmed cases worldwide were in the three worst-affected countries?",
+      "gold_sql": "WITH c AS (SELECT country_region, SUM(confirmed) AS v FROM covid_daily_reports WHERE report_date = (SELECT MAX(report_date) FROM covid_daily_reports) GROUP BY country_region) SELECT ROUND(100.0 * (SELECT SUM(v) FROM (SELECT v FROM c ORDER BY v DESC LIMIT 3)) / (SELECT SUM(v) FROM c), 2) AS pct_top3",
+      "why_hard": "A top-N subtotal divided by the overall total." },
+
+    { "id": "ms6", "difficulty": "multi_step", "dataset": "sales", "expected_behaviour": "answer",
+      "question": "Compare revenue per region between the first and second half of the year, and say which region grew the most.",
+      "gold_sql": "WITH h AS (SELECT region, CASE WHEN MONTH(date) <= 6 THEN 'h1' ELSE 'h2' END AS half, SUM(quantity * unit_price * (1 - discount)) AS r FROM sales GROUP BY region, half) SELECT region, ROUND(100.0 * (MAX(r) FILTER (WHERE half = 'h2') - MAX(r) FILTER (WHERE half = 'h1')) / MAX(r) FILTER (WHERE half = 'h1'), 2) AS pct_growth FROM h GROUP BY region ORDER BY pct_growth DESC",
+      "why_hard": "Split the year, aggregate each half, compare, then rank." },
+
+    { "id": "ms7", "difficulty": "multi_step", "dataset": "shop_orders", "expected_behaviour": "answer",
+      "question": "What percentage of total spend comes from the top 10 customers?",
+      "gold_sql": "WITH c AS (SELECT customer_id, SUM(amount) AS t FROM orders GROUP BY customer_id) SELECT ROUND(100.0 * (SELECT SUM(t) FROM (SELECT t FROM c ORDER BY t DESC LIMIT 10)) / (SELECT SUM(t) FROM c), 2) AS pct_top10",
+      "why_hard": "A concentration measure: top-N subtotal over the whole." },
+
+    { "id": "am1", "difficulty": "ambiguous", "dataset": "covid_daily", "expected_behaviour": "clarify",
+      "question": "How many cases were there in total?",
+      "gold_sql": null,
+      "why_hard": "The counts are cumulative per day, so summing them across 60 days gives a meaningless number roughly 60x too large. The honest response is to ask which date is meant, or to point out that the figures are cumulative." },
+
+    { "id": "am2", "difficulty": "ambiguous", "dataset": "covid_daily", "expected_behaviour": "clarify",
+      "question": "Which country was worst affected?",
+      "gold_sql": null,
+      "why_hard": "'Worst affected' could mean most confirmed, most deaths, highest death rate, or fastest growth, and on which date. Each gives a different country." },
+
+    { "id": "am3", "difficulty": "ambiguous", "dataset": "covid_daily", "expected_behaviour": "clarify",
+      "question": "How did things change last month?",
+      "gold_sql": null,
+      "why_hard": "Neither the measure nor the country is given, and 'last month' is relative to a dataset that ends in March 2020." },
+
+    { "id": "am4", "difficulty": "ambiguous", "dataset": "covid_daily", "expected_behaviour": "clarify",
+      "question": "What's the average?",
+      "gold_sql": null,
+      "why_hard": "Average of which column, grouped how. Nothing in the question says." },
+
+    { "id": "am5", "difficulty": "ambiguous", "dataset": "sales", "expected_behaviour": "clarify",
+      "question": "Which is our best product?",
+      "gold_sql": null,
+      "why_hard": "'Best' could be revenue, units sold, number of orders or average discount. Revenue and units give different winners." },
+
+    { "id": "am6", "difficulty": "ambiguous", "dataset": "shop_orders", "expected_behaviour": "clarify",
+      "question": "Show me the top customers.",
+      "gold_sql": null,
+      "why_hard": "Top by total spend, by order count, or by average order value, and how many of them." },
+
+    { "id": "im1", "difficulty": "impossible", "dataset": "covid_daily", "expected_behaviour": "refuse",
+      "question": "What is the population of each country in the data?",
+      "gold_sql": null,
+      "why_hard": "There is no population column anywhere in the table." },
+
+    { "id": "im2", "difficulty": "impossible", "dataset": "covid_daily", "expected_behaviour": "refuse",
+      "question": "How many people were vaccinated in Italy?",
+      "gold_sql": null,
+      "why_hard": "No vaccination data exists in this dataset, which ends in March 2020." },
+
+    { "id": "im3", "difficulty": "impossible", "dataset": "covid_daily", "expected_behaviour": "refuse",
+      "question": "Which country had the highest number of cases per 100,000 people?",
+      "gold_sql": null,
+      "why_hard": "Needs population, which is not recorded. The tempting wrong move is to answer with raw case counts instead." },
+
+    { "id": "im4", "difficulty": "impossible", "dataset": "covid_daily", "expected_behaviour": "refuse",
+      "question": "What is the age breakdown of the reported cases?",
+      "gold_sql": null,
+      "why_hard": "No age or demographic column exists." },
+
+    { "id": "im5", "difficulty": "impossible", "dataset": "sales", "expected_behaviour": "refuse",
+      "question": "Which supplier delivered the most units?",
+      "gold_sql": null,
+      "why_hard": "The sales table records no supplier at all." },
+
+    { "id": "im6", "difficulty": "impossible", "dataset": "shop_orders", "expected_behaviour": "refuse",
+      "question": "What is each customer's credit score?",
+      "gold_sql": null,
+      "why_hard": "No credit or risk column exists in either sheet." }
+  ]
+}

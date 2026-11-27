@@ -334,6 +334,9 @@ def load_sample_dataset(name: str) -> DataStore:
     options = {
         "sales": [config.SAMPLES_DIR / "sales.csv"],
         "shop_orders": [config.SAMPLES_DIR / "shop_orders.xlsx"],
+        # Real published data, left exactly as it was downloaded. Used by the
+        # harder evaluation set: see eval/questions_hard.json.
+        "covid_daily": [config.SAMPLES_DIR / "covid_daily_reports.csv"],
     }
     if name not in options:
         raise DataLoadError(

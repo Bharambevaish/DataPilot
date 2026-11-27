@@ -353,11 +353,15 @@ DataPilot/
 │   └── logger.py            one JSON line per question, for the logs tab
 ├── scripts/
 │   ├── make_samples.py      generates the two sample datasets (fixed seed)
+│   ├── fetch_covid_sample.py rebuilds the real dataset from its published source
 │   └── ask.py               ask a question from the command line
 ├── eval/
-│   ├── questions.json       30 questions with gold SQL
+│   ├── questions.json       30 questions with gold SQL (the easier set)
+│   ├── questions_hard.json  30 harder questions: messy values, typos,
+│   │                        ambiguity, and questions that should be refused
 │   ├── evaluate.py          execution accuracy + answer accuracy
-│   └── results.md           the full evaluation write-up
+│   ├── results.md           the full evaluation write-up
+│   └── results_hard.md      the harder set: the honest, unflattering numbers
 ├── tests/
 │   ├── test_safety.py       30 checks on the safety layers
 │   ├── test_agent.py        31 checks on the agent loop, using a scripted fake model
@@ -379,6 +383,31 @@ evaluation store expected answers.
 - **`shop_orders.xlsx`** -- a `customers` sheet and an `orders` sheet, so most
   questions need a JOIN. 32 customers have never ordered, which makes
   `LEFT JOIN` questions meaningful.
+
+### The real dataset
+
+The two samples above are synthetic, which makes them tidy in ways real data
+never is. So the repository also ships one genuinely messy **real** dataset:
+
+- **`covid_daily_reports.csv`** -- 9,797 rows of published data from the
+  [Johns Hopkins CSSE COVID-19 repository](https://github.com/CSSEGISandData/COVID-19),
+  the daily reports from 2020-01-22 to 2020-03-21, combined from the 60 daily
+  files. **Nothing was cleaned and nothing was dirtied** -- every value is
+  exactly as published. `python scripts/fetch_covid_sample.py` rebuilds it
+  from source so the provenance is checkable.
+
+  What is wrong with it, all of it real:
+
+  | Problem | Scale |
+  |---|---|
+  | Missing values | no province on 37.8% of rows, no coordinates on 43.9%, no death count on 4.4% |
+  | The same country under different names | `China`/`Mainland China`, `South Korea`/`Republic of Korea`/`Korea, South`, `Iran`/`Iran (Islamic Republic of)`, and more -- 218 distinct country values for far fewer countries |
+  | Mixed date formats | six formats in one column, e.g. `2020-03-01T10:13:19` beside `3/11/20 20:00` |
+  | A semantic trap | the counts are **cumulative per day**, so `SUM(confirmed)` across dates inflates the answer roughly 60-fold |
+
+  This is what `eval/questions_hard.json` is built on. See
+  [eval/results_hard.md](eval/results_hard.md) for how the agent copes --
+  considerably less well than on the synthetic data.
 
 ---
 
