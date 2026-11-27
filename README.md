@@ -325,6 +325,39 @@ only the flattering number would be dishonest.
 The full write-up, including what each failure was and what was changed, is in
 **[eval/results.md](eval/results.md)**.
 
+### A harder set, on real data
+
+100% means the benchmark stopped being useful, so there is a second, nastier
+set of 30 questions (`eval/questions_hard.json`) run mostly against the real
+JHU COVID data described above — misspelled questions, under-specified
+questions, multi-step comparisons, and questions the data cannot answer.
+
+```bash
+python eval/evaluate.py --questions questions_hard.json --label hard --workers 1 --delay 20
+```
+
+| Category | Easy set | Hard set |
+|---|---|---|
+| **Overall** | 100% (30/30) | **66.7% (20/30)** |
+| Misspelled questions | – | 100% (4/4) |
+| Refuse when a column is missing | 100% (3/3) | 100% (6/6) |
+| Multi-step comparisons | 100% | 85.7% (6/7) |
+| Messy real values | – | 57.1% (4/7) |
+| **Ambiguous questions** | – | **0% (0/6)** |
+
+The headline finding is the contrast in the last two rows. When a column is
+**missing**, the agent refuses cleanly every single time. When the question is
+**unclear**, it never once asks what was meant — it picks a reading and
+answers confidently. Asked "how many cases were there in total?" it summed a
+cumulative column across 60 days and reported 4,855,987 with no caveat.
+
+That is a design gap, not a weak model: the prompt has a rule for "the data
+cannot answer this" and no rule for "I do not know what you are asking".
+Written up in full, with every failure and two weaknesses it exposed in the
+scorer itself, in **[eval/results_hard.md](eval/results_hard.md)**. The agent
+has deliberately **not** been changed to fix any of it — that is the next
+experiment.
+
 The headline finding is worth repeating: the single v1 failure turned out to be
 **a bug in the measurement, not in the agent**. The model wrote "Cotton T‑Shirt"
 with a Unicode non-breaking hyphen; the gold answer used an ASCII one, so a
