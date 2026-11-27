@@ -275,7 +275,16 @@ def test_partial_result_is_kept(store) -> None:
 
     agent = Agent(store, api_key="test-key-not-used")
     agent._client = FailsAfterQuery()
-    outcome = agent.ask("How many rows are there?", log=False)
+    # The retry path is real and now waits out a full token-refill minute, so
+    # stub the sleeping out -- we are testing what happens after it gives up,
+    # not how long it is prepared to wait.
+    import src.agent as agent_module
+    real_sleep = agent_module.time.sleep
+    agent_module.time.sleep = lambda _seconds: None
+    try:
+        outcome = agent.ask("How many rows are there?", log=False)
+    finally:
+        agent_module.time.sleep = real_sleep
 
     check("it is not reported as a success", not outcome.success)
     check("the result table is kept", outcome.result is not None
@@ -394,6 +403,41 @@ def test_live() -> None:
             store.cleanup()
 
 
+def test_rate_limit_messages() -> None:
+    print("\n3c. The two Groq limits give opposite advice, and are told apart")
+
+    import src.agent as agent_module
+
+    # Real message text taken from a live Groq 429 during the evaluation runs.
+    per_day = Exception(
+        "Error code: 429 - Rate limit reached for model `openai/gpt-oss-120b` in "
+        "organization `org_x` service tier `on_demand` on tokens per day (TPD): "
+        "Limit 200000, Used 197457, Requested 3094. Please try again in 3m58.032s."
+    )
+    per_minute = Exception(
+        "Error code: 429 - Rate limit reached for model `openai/gpt-oss-120b` on "
+        "tokens per minute (TPM): Limit 8000, Used 7900, Requested 3000."
+    )
+
+    day_text = agent_module._readable_api_error(per_day)
+    minute_text = agent_module._readable_api_error(per_minute)
+
+    check("the daily cap says it is done for today", "today" in day_text.lower(), day_text)
+    check("the daily cap does NOT tell you to wait seconds",
+          "few seconds" not in day_text.lower(), day_text)
+    check("the daily cap reassures that the question was fine",
+          "nothing is wrong" in day_text.lower(), day_text)
+    check("the per-minute cap does tell you to wait",
+          "wait" in minute_text.lower(), minute_text)
+
+    # Retrying the daily cap cannot succeed, so the agent must not sit in backoff.
+    check("the daily cap is recognised as not worth retrying",
+          agent_module._is_daily_limit(per_day))
+    check("the per-minute cap is still worth retrying",
+          not agent_module._is_daily_limit(per_minute)
+          and agent_module._is_rate_limit(per_minute))
+
+
 def main() -> int:
     live = "--live" in sys.argv
 
@@ -408,6 +452,7 @@ def main() -> int:
         test_clarification(store)
         test_answer_must_come_from_a_query(store)
         test_partial_result_is_kept(store)
+        test_rate_limit_messages()
         test_step_cap(store)
         test_chart_binding(store)
         test_logging(store)

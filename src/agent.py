@@ -317,7 +317,11 @@ def _parse_arguments(raw: str) -> dict[str, Any]:
 # How long to wait before retrying after a rate limit, in seconds. Groq's free
 # tier limits tokens per minute, so the waits have to be long enough for the
 # window to roll over -- retrying after 200ms just burns the budget again.
-RATE_LIMIT_BACKOFF = (3, 8, 20, 40)
+# Groq's free tier refills its token budget once a MINUTE (measured: 8,000
+# tokens/minute). One question costs us roughly that much, so a throttled
+# call has to wait out a whole refill -- short retries just fail again.
+# The later steps are therefore a full minute each.
+RATE_LIMIT_BACKOFF = (5, 15, 35, 65, 65, 65)
 
 # Give up on a single HTTP request after this long, rather than waiting on the
 # SDK's much longer default.
@@ -332,6 +336,17 @@ def _is_rate_limit(error: Exception) -> bool:
         return True
     text = str(error).lower()
     return "rate limit" in text or "429" in text or "too many requests" in text
+
+
+def _is_daily_limit(error: Exception) -> bool:
+    """True for the per-DAY token cap, which retrying cannot get past.
+
+    Groq's per-minute limit is worth waiting out. The per-day one is not: it
+    returns a Retry-After of minutes and still refuses afterwards, so retrying
+    only turns one failed question into a ten-minute stall.
+    """
+    text = str(error).lower()
+    return "per day" in text or "tpd" in text
 
 
 def _is_timeout(error: Exception) -> bool:
@@ -441,11 +456,16 @@ class Agent:
                 )
             except Exception as error:            # noqa: BLE001
                 last_error = error
-                retryable = _is_rate_limit(error) or _is_timeout(error)
+                retryable = (
+                    (_is_rate_limit(error) or _is_timeout(error))
+                    and not _is_daily_limit(error)
+                )
                 if not retryable or attempt == len(RATE_LIMIT_BACKOFF):
                     raise
                 wait = _retry_after_seconds(error) or RATE_LIMIT_BACKOFF[attempt]
-                time.sleep(min(wait + 0.5, 60))
+                # Cap generously, not at 60s: the token window is a full
+                # minute, and Groq's own Retry-After can ask for longer.
+                time.sleep(min(wait + 0.5, 120))
 
         raise last_error                          # pragma: no cover
 
@@ -611,7 +631,17 @@ def _readable_api_error(error: Exception) -> str:
         return ("The Groq API key was rejected. Check GROQ_API_KEY in your .env file "
                 "or in Streamlit secrets.")
     if "rate limit" in lowered or "429" in lowered:
-        return "Groq's rate limit was hit. Wait a few seconds and ask again."
+        # Groq has TWO separate limits and they need opposite advice. The
+        # per-minute one clears in seconds; the per-day one does not clear
+        # today at all, and telling someone to "wait a few seconds" when their
+        # daily allowance is gone sends them round a loop that cannot succeed.
+        # The response headers only ever report the per-minute limit, so the
+        # day limit has to be read out of the message text.
+        if "per day" in lowered or "tpd" in lowered:
+            return ("Groq's free-tier limit for today is used up (200,000 tokens "
+                    "per day). It resets tomorrow; a paid tier raises it. "
+                    "Nothing is wrong with your question or the data.")
+        return "Groq's per-minute rate limit was hit. Wait about a minute and ask again."
     if "model" in lowered and ("not found" in lowered or "does not exist" in lowered
                                or "decommissioned" in lowered):
         return (f"The model in MODEL_NAME is not available. Pick a current one from "

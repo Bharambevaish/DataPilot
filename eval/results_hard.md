@@ -15,6 +15,31 @@ python eval/evaluate.py --questions questions_hard.json --label hard-baseline --
 
 ---
 
+## Correction added 2026-11-27 (after the run)
+
+The headline figure originally reported here was **66.7% (20/30)**. That counted one
+question, `mv4`, as a wrong answer when in fact Groq's API refused it and the agent never
+produced an answer at all.
+
+A question the model never saw is not evidence about the model, so it is now excluded from
+the score rather than counted against it. The corrected figure is:
+
+| | Originally reported | Corrected |
+|---|---|---|
+| Overall | 66.7% (20/30) | **69.0% (20/29 measured)** |
+| messy_values | 57.1% (4/7) | **66.7% (4/6)**, 1 not measured |
+
+Every other category is unchanged: typo 100% (4/4), multi_step 85.7% (6/7),
+impossible 100% (6/6), **ambiguous 0% (0/6)**. The headline conclusion of this report —
+that the agent never once asks for clarification — is unaffected, because all six
+ambiguous questions were measured.
+
+The scorer now reports such questions as `SKIP ... NOT MEASURED` and keeps them out of
+every percentage. See `eval/results_heldout_before.md` for the case that forced this fix,
+where 9 of 30 questions were lost this way.
+
+---
+
 ## The dataset
 
 Most of the set runs against **real published data**, not the synthetic

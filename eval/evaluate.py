@@ -318,6 +318,25 @@ class QuestionResult:
     llm_turns: int = 0
     duration_seconds: float = 0.0
     failure_reason: str = ""
+    unmeasured: bool = False          # the API failed us; this is not a score
+
+
+# Marks of an infrastructure failure rather than a wrong answer. A question
+# that dies here tells us NOTHING about the agent's reasoning, so counting it
+# as incorrect silently understates the score -- which is exactly the kind of
+# dishonest number this whole evaluation exists to avoid.
+INFRASTRUCTURE_MARKS = (
+    "rate limit was hit",
+    "could not write the summary",
+    "the request timed out",
+    "limit for today is used up",
+)
+
+
+def hit_infrastructure_limit(answer: str) -> bool:
+    """True when the run failed for reasons outside the agent's reasoning."""
+    lowered = (answer or "").lower()
+    return any(mark in lowered for mark in INFRASTRUCTURE_MARKS)
 
 
 def evaluate_one(
@@ -359,6 +378,16 @@ def evaluate_one(
         getattr(outcome, "needs_clarification", False)
         or asks_for_clarification(outcome.answer)
     )
+
+    # --- did the API fail us? then this question simply was not measured ---
+    if hit_infrastructure_limit(outcome.answer):
+        outcome_record.unmeasured = True
+        outcome_record.correct = False
+        outcome_record.failure_reason = (
+            "NOT MEASURED: the model API rate-limited or timed out, so the "
+            "agent never got to answer"
+        )
+        return outcome_record
 
     # --- the data cannot support an answer: refusing is the only right move -
     if outcome_record.expected_behaviour == "refuse":
@@ -439,13 +468,23 @@ class RunSummary:
     results: list[QuestionResult] = field(default_factory=list)
 
     def answerable(self) -> list[QuestionResult]:
-        return [r for r in self.results if not r.expected_refusal]
+        return [r for r in self.results
+                if not r.expected_refusal and not r.unmeasured]
 
     def unanswerable(self) -> list[QuestionResult]:
-        return [r for r in self.results if r.expected_refusal]
+        return [r for r in self.results if r.expected_refusal and not r.unmeasured]
+
+    def measured(self) -> list[QuestionResult]:
+        """Questions the agent actually got to attempt.
+
+        Anything the API rate-limited away is excluded from every score: a
+        question the model never saw is not evidence about the model.
+        """
+        return [r for r in self.results if not r.unmeasured]
 
     def accuracy(self, subset: list[QuestionResult] | None = None) -> float:
-        rows = self.results if subset is None else subset
+        rows = self.measured() if subset is None else [
+            r for r in subset if not r.unmeasured]
         if not rows:
             return 0.0
         return round(100.0 * sum(r.correct for r in rows) / len(rows), 1)
@@ -453,7 +492,7 @@ class RunSummary:
     def by_difficulty(self) -> dict[str, tuple[int, int, float]]:
         out: dict[str, tuple[int, int, float]] = {}
         for level in DIFFICULTY_ORDER:
-            rows = [r for r in self.results if r.difficulty == level]
+            rows = [r for r in self.measured() if r.difficulty == level]
             if rows:
                 correct = sum(r.correct for r in rows)
                 out[level] = (correct, len(rows), round(100.0 * correct / len(rows), 1))
@@ -462,9 +501,12 @@ class RunSummary:
     def stats(self) -> dict[str, Any]:
         rows = self.results
         answerable = self.answerable()
+        measured = self.measured()
         return {
             "total": len(rows),
-            "correct": sum(r.correct for r in rows),
+            "measured": len(measured),
+            "unmeasured": len(rows) - len(measured),
+            "correct": sum(r.correct for r in measured),
             "accuracy": self.accuracy(),
             "execution_accuracy": round(
                 100.0 * sum(r.execution_match for r in answerable) / max(len(answerable), 1), 1),
@@ -532,7 +574,7 @@ def run_evaluation(
             return result
 
         def describe(result: QuestionResult, done: int) -> str:
-            mark = "ok  " if result.correct else "FAIL"
+            mark = "SKIP" if result.unmeasured else ("ok  " if result.correct else "FAIL")
             extra = ""
             if result.correct and not result.execution_match and not result.expected_refusal:
                 extra = "  (right answer, different table shape)"
@@ -586,7 +628,12 @@ def print_summary(summary: RunSummary) -> None:
     stats = summary.stats()
     print(f"\n=== {summary.label} ===")
     print(f"  overall accuracy        {stats['accuracy']}%  "
-          f"({stats['correct']}/{stats['total']})")
+          f"({stats['correct']}/{stats['measured']} measured)")
+    if stats['unmeasured']:
+        print(f"  NOT MEASURED            {stats['unmeasured']} of {stats['total']} "
+              f"questions -- the API rate-limited them away, so they are")
+        print(f"                          excluded from every score above "
+              f"rather than counted as wrong")
     for level, (correct, total, percent) in summary.by_difficulty().items():
         print(f"    {level:14}        {percent}%  ({correct}/{total})")
     print(f"  execution accuracy      {stats['execution_accuracy']}%  (strict table match)")
