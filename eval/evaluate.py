@@ -153,6 +153,19 @@ def results_match(gold: pd.DataFrame, got: pd.DataFrame | None) -> bool:
 _SCALES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6,
            "bn": 1e9, "billion": 1e9, "cr": 1e7, "crore": 1e7, "lakh": 1e5}
 
+# Models write small numbers as words: "There are three different spellings".
+# The first hard run scored that answer wrong against a gold value of 3.
+_WORD_NUMBERS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90, "hundred": 100,
+}
+_WORD_NUMBER_PATTERN = re.compile(
+    r"\b(" + "|".join(_WORD_NUMBERS) + r")\b", re.IGNORECASE)
+
 _NUMBER_PATTERN = re.compile(
     r"([-+]?\d[\d,]*(?:\.\d+)?)\s*(k|thousand|mn|m|million|bn|billion|cr|crore|lakh)?\b",
     re.IGNORECASE,
@@ -174,6 +187,11 @@ def numbers_in(text: str) -> list[float]:
         if scale:
             number *= _SCALES[scale.lower()]
         found.append(number)
+
+    # ...and the ones spelled out as words.
+    for word in _WORD_NUMBER_PATTERN.findall(text or ""):
+        found.append(float(_WORD_NUMBERS[word.lower()]))
+
     return found
 
 
@@ -219,22 +237,40 @@ def asks_for_clarification(answer: str) -> bool:
     return any(pattern in text for pattern in _CLARIFY_PATTERNS)
 
 
+# When gold has at most this many rows, EVERY row must appear in the sentence.
+# Beyond it, only the first (headline) row is required -- nobody writes out
+# twelve months of figures in a sentence, and the table underneath shows them.
+MAX_ROWS_FULLY_CHECKED = 3
+
+
 def answer_states_gold(gold: pd.DataFrame, answer: str) -> bool:
     """
-    Does the agent's sentence contain the headline figure from the gold result?
+    Does the agent's sentence contain the figures from the gold result?
 
-    The gold queries are ordered, so the first row is the headline. For a
-    multi-row gold result we only require that first row -- nobody writes out
-    twelve months in a sentence, and the table underneath shows the rest.
+    Originally this checked only gold's first row, which was too lenient: on a
+    two-row question the agent said "3 countries on 1 March and 20 on 21
+    March" when the right figures were 3 and 22. The first matched, so the
+    whole question was scored correct and the wrong second figure was never
+    looked at. Short gold results are now checked in full.
     """
     if gold is None or gold.empty or not answer:
         return False
 
+    rows_to_check = (
+        [gold.iloc[i] for i in range(len(gold))]
+        if len(gold) <= MAX_ROWS_FULLY_CHECKED
+        else [gold.iloc[0]]
+    )
+    return all(_row_is_stated(row, answer) for row in rows_to_check)
+
+
+def _row_is_stated(row: pd.Series, answer: str) -> bool:
+    """True when every value in one gold row appears in the sentence."""
     text = str(answer)
     candidates = numbers_in(plain_text(text))
     lowered = plain_text(text)
 
-    for value in gold.iloc[0].tolist():
+    for value in row.tolist():
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             if pd.isna(value):
                 continue
@@ -317,7 +353,12 @@ def evaluate_one(
     if outcome.result is not None:
         outcome_record.agent_rows = outcome.result.row_count
 
-    outcome_record.asked_for_clarification = asks_for_clarification(outcome.answer)
+    # The agent sets this itself from its own fixed phrase; the text heuristic
+    # is a fallback for a paraphrase it did not flag.
+    outcome_record.asked_for_clarification = bool(
+        getattr(outcome, "needs_clarification", False)
+        or asks_for_clarification(outcome.answer)
+    )
 
     # --- the data cannot support an answer: refusing is the only right move -
     if outcome_record.expected_behaviour == "refuse":

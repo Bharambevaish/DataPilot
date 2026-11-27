@@ -48,6 +48,11 @@ from src.tools import ChartRequest, ToolBox, ToolCallRecord
 # refusal reliably, instead of guessing from free text.
 REFUSAL_PHRASE = "cannot be answered from this data"
 
+# The exact wording for "your question has more than one meaning". Fixed, like
+# the refusal phrase, so the UI and the evaluation can both detect it reliably
+# instead of guessing from free text.
+CLARIFY_PHRASE = "I need to check what you mean"
+
 
 class AgentError(Exception):
     """Something went wrong talking to the model (bad key, no network, ...)."""
@@ -75,43 +80,115 @@ RULES, in order of importance:
 3. The database is DuckDB and strictly read-only. Only SELECT queries work
    (they may begin with WITH). Anything that changes data will be refused.
 
-4. If run_sql returns an error, read the error, correct the query, and call
+4. ASK when the question has more than one reasonable meaning, instead of
+   quietly picking one. A question is not specific enough when:
+     - it uses a superlative -- "best", "worst", "top", "biggest" -- and more
+       than one column could decide the ranking;
+     - it asks for a "total", "average", "rate" or "percentage" without saying
+       of which column, or where the denominator could reasonably be either
+       every row or only the rows that have a value;
+     - it uses a relative time word such as "recently" or "last month" that
+       this data cannot pin down;
+     - it refers to something it never names ("this company", "our best one").
+   When that happens, do not query. Reply with the exact phrase
+   "{clarify_phrase}", then one sentence giving the two or three readings, and
+   end by asking which one they want.
+   If one reading is plainly the intended one and the others are far-fetched,
+   just answer it, and say in your sentence which reading you used.
+
+5. Check how a name is really spelled before you filter on it. The same thing
+   is often recorded several ways in one column. Call find_values first when
+   filtering a text column on a name, and ALWAYS call it when a query comes
+   back with zero rows -- an empty result usually means the spelling is
+   different, not that the data is missing. If several spellings mean the same
+   thing, include them all: WHERE col IN ('Name A', 'Name B').
+
+6. Never SUM a column the schema marks as a CUMULATIVE RUNNING TOTAL across
+   dates. Each row already contains everything before it, so adding them up
+   counts the same thing over and over and gives a wildly inflated answer. For
+   a figure at a point in time, filter to that date. For an overall figure,
+   use the latest date. For change over a period, subtract the earlier value
+   from the later one.
+
+7. If run_sql returns an error, read the error, correct the query, and call
    run_sql again. Common causes are a misspelled column, a category value
    that does not exist, and the wrong table.
 
-5. If a measure the question needs is not stored directly, calculate it from
+8. If a measure the question needs is not stored directly, calculate it from
    the columns that do exist. For example, if there are quantity, unit_price
    and discount columns but no revenue column, revenue is
    quantity * unit_price * (1 - discount).
 
-6. Interpret "last quarter", "last month", "recently" and similar relative
-   wording against the newest date present in the data -- NOT against today's
-   real-world date. Find that date with a query such as
-   SELECT MAX(date_column) FROM the_table if you need it.
+9. Interpret "last quarter", "last month" and similar relative wording against
+   the newest date present in the data -- NOT against today's real-world date.
+   Find it with SELECT MAX(date_column) FROM the_table if you need to.
 
-7. If the data genuinely cannot answer the question -- the column simply is not
-   there, or the fact was never recorded -- reply with the exact phrase
-   "{refusal_phrase}" and say in one short sentence what is missing. Do not
-   guess, and do not quietly answer a different, easier question instead.
+10. If the data genuinely cannot answer the question -- the column simply is
+    not there, or the fact was never recorded -- reply with the exact phrase
+    "{refusal_phrase}" and say in one short sentence what is missing. Do not
+    guess, and do not quietly answer a different, easier question instead.
+    This is different from rule 4: rule 4 is for when YOU do not know what was
+    asked; this is for when the DATA cannot answer it.
 
-8. Call make_chart only when a chart genuinely adds something: comparing
-   categories, or showing a change over time. Never chart a single number.
-   Call it at most once, after you have the result you want to show.
+11. Call make_chart only when a chart genuinely adds something: comparing
+    categories, or showing a change over time. Never chart a single number.
+    Call it at most once, after you have the result you want to show.
 
-9. When the answer is about a particular thing -- a region, a product, a
-   customer, a month -- SELECT that identifying column alongside the number.
-   A result table containing only a bare number does not show the reader what
-   the number refers to.
+12. When the answer is about a particular thing -- a region, a product, a
+    customer, a month -- SELECT that identifying column alongside the number.
+    A result table containing only a bare number does not show the reader what
+    the number refers to.
 
-10. Never invent a unit or a currency symbol. If the data does not record what
+13. Never invent a unit or a currency symbol. If the data does not record what
     currency an amount is in, give the plain number with no symbol in front
     of it.
 
-11. Your final answer must be 1-3 plain sentences of ordinary prose that
+14. Your final answer must be 1-3 plain sentences of ordinary prose that
     directly answer the question, including the actual figures. Write it as
     sentences, not as a list: no bullet points, no numbered lists, no bold
     markdown, no headings, no SQL and no tables. The app already shows the
     user the query and the result table underneath your answer.
+
+=== FOUR WORKED EXAMPLES ===
+These use made-up tables that are NOT your data. They show the shape of good
+behaviour, not answers to copy.
+
+Example A -- the same name spelled several ways.
+  Table: tickets(client, opened_on, minutes_to_close)
+  Question: "How many tickets did Acme raise?"
+  You: run_sql("SELECT COUNT(*) FROM tickets WHERE client = 'Acme'")
+  Tool: 0 rows.
+  You: zero rows means check the spelling, not that there is no data.
+       find_values("tickets", "client", "Acme")
+  Tool: 'ACME Corp.' (412 rows), 'Acme Corporation' (88 rows)
+  You: run_sql("SELECT COUNT(*) AS n FROM tickets
+                WHERE client IN ('ACME Corp.', 'Acme Corporation')")
+  Answer: "Acme raised 500 tickets, recorded under two spellings of the name."
+
+Example B -- a running total.
+  Table: meter_readings(site, read_date, total_kwh)
+         with total_kwh marked CUMULATIVE RUNNING TOTAL.
+  Question: "How much electricity has site B used altogether?"
+  Wrong: SELECT SUM(total_kwh) ... WHERE site = 'B'   <- counts every reading
+         on top of the ones already inside it.
+  You: run_sql("SELECT total_kwh FROM meter_readings WHERE site = 'B'
+                ORDER BY read_date DESC LIMIT 1")
+  Answer: "Site B has used 48,210 kWh in total, as at its latest reading."
+
+Example C -- a question with more than one meaning.
+  Table: shipments(carrier, shipped_on, cost, was_damaged)
+  Question: "Which carrier is best?"
+  You do not query. You answer:
+  "{clarify_phrase}: 'best' could mean the lowest damage rate, the lowest
+   average cost, or the largest number of shipments handled, and those point
+   to different carriers. Which would you like me to rank them by?"
+
+Example D -- the data cannot answer it.
+  Table: shipments(carrier, shipped_on, cost, was_damaged)
+  Question: "Which shipments were delivered late?"
+  You: there is no delivery date and no due date, so lateness is unknowable.
+  Answer: "{refusal_phrase} - shipments records when something was sent but
+   not when it arrived or when it was due, so lateness cannot be worked out."
 """
 
 
@@ -132,6 +209,7 @@ class AgentAnswer:
     model: str = ""
     error: str | None = None
     refused: bool = False          # the agent said the data cannot answer this
+    needs_clarification: bool = False   # the agent asked what the question meant
 
     @property
     def dataframe(self):
@@ -156,6 +234,27 @@ class AgentAnswer:
             f"{'ok  ' if call.ok else 'fail'}  {call.short_description()}"
             for call in self.steps
         ]
+
+
+def _looks_like_a_clarification(answer: str) -> bool:
+    """
+    Did the agent ask what the question meant, rather than answer it?
+
+    The exact phrase from the prompt is checked first. The fallback catches a
+    paraphrase, but only when the reply really is a question -- an ordinary
+    answer that happens to contain a question mark must not be mistaken for
+    one.
+    """
+    lowered = (answer or "").lower()
+    if CLARIFY_PHRASE.lower() in lowered:
+        return True
+    if "?" not in lowered:
+        return False
+    return any(pattern in lowered for pattern in (
+        "could you clarify", "did you mean", "do you mean", "please specify",
+        "which would you like", "which one would you", "what do you mean",
+        "could mean", "more than one", "which measure", "which of these",
+    ))
 
 
 def _looks_like_a_refusal(answer: str) -> bool:
@@ -313,7 +412,9 @@ class Agent:
 
     def system_prompt(self) -> str:
         return SYSTEM_PROMPT.format(
-            schema=self.schema_text, refusal_phrase=REFUSAL_PHRASE
+            schema=self.schema_text,
+            refusal_phrase=REFUSAL_PHRASE,
+            clarify_phrase=CLARIFY_PHRASE,
         )
 
     # -- talking to the model ------------------------------------------------
@@ -446,12 +547,17 @@ class Agent:
             answer_text = final_answer
             success = True
 
-        refused = success and _looks_like_a_refusal(answer_text)
+        needs_clarification = success and _looks_like_a_clarification(answer_text)
+        # A clarifying question is not a refusal, even though neither answers
+        # the question. Checking clarification first keeps the two apart.
+        refused = success and not needs_clarification and _looks_like_a_refusal(answer_text)
 
-        # A successful answer that is not a refusal should rest on a query.
-        # If the model answered without ever running SQL, that is a failure of
-        # rule 2, and it is honest to say so rather than present a guess.
-        if success and not refused and toolbox.last_result is None:
+        # A successful answer that is neither a refusal nor a question back
+        # should rest on a query. If the model answered without ever running
+        # SQL, that breaks rule 2, and it is honest to say so rather than
+        # present a guess. Asking for clarification correctly runs no query,
+        # so it must not be caught by this.
+        if success and not refused and not needs_clarification and toolbox.last_result is None:
             answer_text = (
                 "I could not answer that from the data: I did not manage to run a "
                 "query that produced a result. Please try rephrasing the question."
@@ -473,6 +579,7 @@ class Agent:
             model=self.model,
             error=error_message,
             refused=refused,
+            needs_clarification=needs_clarification,
         )
 
         if log:
@@ -487,7 +594,9 @@ class Agent:
                 tables=schema_summary(self.store),
                 model=outcome.model,
                 error=outcome.error,
-                extra={"refused": outcome.refused, "llm_turns": outcome.llm_turns},
+                extra={"refused": outcome.refused,
+                       "needs_clarification": outcome.needs_clarification,
+                       "llm_turns": outcome.llm_turns},
             )
 
         return outcome

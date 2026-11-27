@@ -337,6 +337,9 @@ def load_sample_dataset(name: str) -> DataStore:
         # Real published data, left exactly as it was downloaded. Used by the
         # harder evaluation set: see eval/questions_hard.json.
         "covid_daily": [config.SAMPLES_DIR / "covid_daily_reports.csv"],
+        # Real published data, left exactly as downloaded. The HELD-OUT test
+        # set: see eval/questions_heldout.json. Never used while tuning.
+        "complaints": [config.SAMPLES_DIR / "consumer_complaints.csv"],
     }
     if name not in options:
         raise DataLoadError(

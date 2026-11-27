@@ -290,7 +290,12 @@ def render_answer(entry: dict[str, Any]) -> None:
     outcome: AgentAnswer = entry["outcome"]
 
     # 1. The answer in words.
-    if outcome.refused:
+    if getattr(outcome, "needs_clarification", False):
+        # The agent asked a question back. That is neither an answer nor an
+        # error, so it gets its own styling and an invitation to reply.
+        st.info(outcome.answer, icon=":material/live_help:")
+        st.caption("Reply with the detail it asked for and it will run the query.")
+    elif outcome.refused:
         st.warning(outcome.answer, icon=":material/help:")
     elif not outcome.success and looks_rate_limited(outcome):
         # The free Groq tier limits tokens per minute. That is a queue, not a

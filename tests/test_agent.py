@@ -23,7 +23,8 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src import logger                                        # noqa: E402
-from src.agent import REFUSAL_PHRASE, Agent, _looks_like_a_refusal  # noqa: E402
+from src.agent import (CLARIFY_PHRASE, REFUSAL_PHRASE, Agent,   # noqa: E402
+                       _looks_like_a_refusal)
 from src.data_loader import load_sample_dataset               # noqa: E402
 
 PASSED = 0
@@ -179,6 +180,41 @@ def test_refusal(store) -> None:
           _looks_like_a_refusal("There is no column for supplier in the data."))
     check("detector does not fire on a normal answer",
           not _looks_like_a_refusal("South fell the most, down 3.2 million rupees."))
+
+
+# ---------------------------------------------------------------------------
+# 2b. Asking what the question meant, instead of guessing
+# ---------------------------------------------------------------------------
+
+def test_clarification(store) -> None:
+    print("\n2b. The agent can ask what an unclear question meant")
+
+    agent, _ = make_agent(store, [
+        ("text", f"{CLARIFY_PHRASE}: 'best' could mean the highest revenue or "
+                 f"the most units sold, and those are different products. "
+                 f"Which would you like?"),
+    ])
+    outcome = agent.ask("Which is our best product?", log=False)
+
+    check("it is marked as a clarification", outcome.needs_clarification,
+          outcome.answer[:90])
+    check("a clarification is NOT a refusal", not outcome.refused)
+    check("asking back still counts as handled, not an error", outcome.success)
+    check("no SQL is reported", outcome.sql is None, str(outcome.sql))
+    # The critical regression: running no query is CORRECT here, and must not
+    # trip the "answered without querying" guard that protects rule 2.
+    check("it is not rejected for running no query",
+          "could not answer" not in outcome.answer.lower(), outcome.answer[:90])
+    check("the user sees the question it asked", "?" in outcome.answer)
+
+    # A plain answer must still not be mistaken for a clarification.
+    agent, _ = make_agent(store, [
+        ("tool", "run_sql", {"query": "SELECT COUNT(*) AS n FROM sales"}),
+        ("text", "There are 4,974 orders."),
+    ])
+    plain = agent.ask("How many orders are there?", log=False)
+    check("a normal answer is not flagged as a clarification",
+          not plain.needs_clarification, plain.answer[:80])
 
 
 # ---------------------------------------------------------------------------
@@ -369,6 +405,7 @@ def main() -> int:
     try:
         test_self_correction(store)
         test_refusal(store)
+        test_clarification(store)
         test_answer_must_come_from_a_query(store)
         test_partial_result_is_kept(store)
         test_step_cap(store)
