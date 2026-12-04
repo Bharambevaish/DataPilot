@@ -610,6 +610,23 @@ def run_evaluation(
 # Reporting
 # ---------------------------------------------------------------------------
 
+def load_measured(label: str) -> dict[str, dict[str, Any]]:
+    """Results from an earlier run of this label that were actually measured.
+
+    A question the API refused is deliberately NOT returned, so resuming
+    retries exactly the questions that have no evidence behind them.
+    """
+    path = EVAL_DIR / f"run_{label}.json"
+    if not path.exists():
+        return {}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        row["id"]: row
+        for row in saved.get("results", [])
+        if not row.get("unmeasured", False)
+    }
+
+
 def save_run(summary: RunSummary) -> Path:
     """Save the raw scores, so before/after comparisons can be rebuilt later."""
     path = EVAL_DIR / f"run_{summary.label}.json"
@@ -660,6 +677,12 @@ def main() -> int:
                         help="comma-separated question ids, e.g. h04,m02")
     parser.add_argument("--difficulty", default=None,
                         help="only run one difficulty level")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue a run of the same --label: keep the questions "
+                             "it already measured and only ask the ones it did not. "
+                             "Needed because one 30-question run costs more than "
+                             "Groq's whole daily token allowance, so a benchmark has "
+                             "to be finished over two days.")
     parser.add_argument("--workers", type=int, default=2,
                         help="how many questions to run at once (default 2; Groq's free tier is token-per-minute limited)")
     arguments = parser.parse_args()
@@ -682,6 +705,22 @@ def main() -> int:
         print("No questions matched those filters.")
         return 1
 
+    # Continuing an earlier, budget-truncated run of the same label.
+    carried: list[QuestionResult] = []
+    if arguments.resume:
+        already = load_measured(arguments.label)
+        if already:
+            keep = [q for q in questions if q["id"] in already]
+            questions = [q for q in questions if q["id"] not in already]
+            carried = [QuestionResult(**already[q["id"]]) for q in keep]
+            print(f"Resuming '{arguments.label}': {len(carried)} question(s) already "
+                  f"measured, {len(questions)} still to ask")
+            if not questions:
+                print("Nothing left to ask -- that run is already complete.")
+                return 0
+        else:
+            print(f"Nothing to resume for '{arguments.label}'; running all of them.")
+
     try:
         summary = run_evaluation(
             questions, label=arguments.label,
@@ -691,6 +730,16 @@ def main() -> int:
     except AgentError as error:
         print(f"Could not start the agent: {error}")
         return 1
+
+    if carried:
+        # Merge, then restore the original question order so the saved run reads
+        # as one coherent benchmark rather than two halves.
+        order = {q["id"]: i for i, q in enumerate(
+            json.loads(path.read_text(encoding="utf-8"))["questions"])}
+        summary.results = sorted(
+            carried + summary.results, key=lambda r: order.get(r.id, 999))
+        print(f"\nMerged with {len(carried)} earlier result(s): "
+              f"{len(summary.results)} questions in total")
 
     print_summary(summary)
     path = save_run(summary)
