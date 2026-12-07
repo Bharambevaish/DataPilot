@@ -1,137 +1,207 @@
-# After the fixes — what is measured, and what is blocked
+# After the fixes — measured before and after, on one scorer
 
-**Status: the fixes are built and unit-tested. The before/after benchmark numbers are
-not yet measurable — the Groq free tier's daily token budget is too small to run them.**
+Four benchmark runs, one per night, 4–7 December 2026. Every run completed in
+full: **120 questions attempted, 120 measured, none lost to the API.**
 
-This file reports that honestly rather than filling the table with guesses.
+**Model:** `openai/gpt-oss-120b` on Groq, temperature 0, 1 question at a time.
+**Agent before:** commit `21b2aab`. **Agent after:** commit `087ce60`.
+**Scorer:** every figure below is computed with the *current* scorer, including
+the "before" runs, which were re-scored with `eval/rescore.py`. Mixing scorers was
+a real error made during this work and is described at the end.
 
 ---
 
-## Why the measurement is blocked
+## Headline: the honest unseen number
 
-Groq's free tier has two separate limits. Only one of them appears in the HTTP response
-headers, which is why this took three attempts to diagnose:
-
-| Limit | Value | In the headers? |
+| Benchmark | Before | After |
 |---|---|---|
-| Tokens per minute (TPM) | 8,000 | yes — and it read a healthy 7,923 free the whole time |
-| **Tokens per day (TPD)** | **200,000** | **no — only in the error message body** |
+| Easy set (30 q) — regression check | 100% (30/30) | **100% (30/30)** |
+| Hard set, COVID + sales (30 q) | 69.0% (20/29) | **83.3% (25/30)** |
+| **Held-out set, CFPB (30 q)** | **83.3% (25/30)** | **90.0% (27/30)** |
 
-The actual error, captured directly:
+The **held-out figure is the only one that means "unseen data"**. Its questions and
+their failures were never used to choose or tune any fix. The hard set is *not*
+unseen: its failures are what the fixes were built from, so its larger jump
+(+14.3 points vs +6.7) is the expected result of having been studied, and should
+not be quoted as generalisation.
 
-```
-Rate limit reached for model `openai/gpt-oss-120b` ... service tier `on_demand`
-on tokens per day (TPD): Limit 200000, Used 197457, Requested 3094
-```
+**90.0% on unseen data** sits inside the 85–90% target. That is a true statement
+and still an oversold one, for three reasons given under "What not to claim".
 
-The arithmetic, from a measured call (3,094 prompt tokens for one held-out question):
+## By category
 
-| | Tokens |
-|---|---|
-| One question (≈2 model turns + completions) | ~7,500 |
-| **One 30-question run** | **~225,000** |
-| Daily free-tier budget | 200,000 |
-| The three remaining runs (held-out, hard, easy) | ~675,000 ≈ **3.4 days** |
+### Held-out set (CFPB complaints) — the unseen measurement
 
-**A single 30-question run costs more than the entire daily allowance.** No amount of
-spacing or backoff changes this; the budget is daily, not per-minute.
-
-The fixes themselves made this worse, and that is worth stating: the system prompt grew
-from 2,902 to 6,911 characters (the four worked examples and the new rules), which is about
-**+1,000 tokens on every single model call** — roughly 25% more tokens per question.
-
-## What was wasted finding this out
-
-Three separate measurement attempts were destroyed by this before it was diagnosed, and the
-first two produced *plausible-looking but wrong numbers* rather than obvious errors:
-
-1. The held-out before-run reported **66.7%** — of which 9 of its 10 "failures" were
-   questions the API never answered. Corrected: 95.2% over 21 measured questions.
-2. The hard baseline reported **66.7%** — one question was an API failure.
-   Corrected: **69.0%** over 29 measured.
-3. The first after-run failed on all 14 questions it reached, every one a rate limit.
-
-This is the single most important lesson in this file: **a benchmark that counts
-infrastructure failures as wrong answers reports a number that is both wrong and
-believable.** Three fixes now prevent it recurring (see below).
-
----
-
-## Measured numbers available right now
-
-These are real and were not affected by the budget problem.
-
-| Benchmark | Agent | Score | Notes |
+| Category | Before | After | |
 |---|---|---|---|
-| Easy set (30 q) | v1 baseline | 96.7% (29/30) | re-scored with the corrected scorer |
-| Easy set (30 q) | v2 | 100% (30/30) | re-scored |
-| Hard set, COVID (30 q) | **before fixes** | **69.0%** (20/29 measured) | ambiguous **0/6** |
-| Held-out, CFPB (30 q) | **before fixes** | **95.2%** (20/21 measured) | 9 unmeasured, incl. 5 of 6 ambiguous |
-| Any benchmark | **after fixes** | **not measured** | daily token budget exhausted |
+| messy_values | 7/7 | 7/7 | — |
+| typo | 4/4 | 4/4 | — |
+| multi_step | 7/7 | 7/7 | — |
+| **ambiguous** | **1/6** | **4/6** | **+3** |
+| **impossible** | **6/6** | **5/6** | **−1** |
+| **Overall** | **25/30** | **27/30** | **+2** |
 
-### The honest reading of the easy set
+### Hard set (COVID + sales) — the set the fixes were built from
 
-Re-scoring with the corrected scorer moved the v1 baseline from 96.7% to **100%** — the same
-as v2. So the easy-set "improvement" reported in an earlier round was **partly an artefact of
-the scorer**, not a real gain. Both versions solve that set completely, which is why it was
-replaced.
+| Category | Before | After | |
+|---|---|---|---|
+| messy_values | 5/6 *(mv4 not measured)* | 6/7 | +1 |
+| typo | 4/4 | 4/4 | — |
+| **multi_step** | **5/7** | **4/7** | **−1** |
+| **ambiguous** | **0/6** | **5/6** | **+5** |
+| impossible | 6/6 | 6/6 | — |
+| **Overall** | **20/29** | **25/30** | — |
 
-### Where the real headroom is
+### Easy set — regression check
 
-On the hard set the pre-fix agent scores **0 out of 6** on ambiguous questions: no
-clarifying question, no decline, six confident guesses. That is the gap the fixes target, and
-it is the only category with large, demonstrated headroom. Everything else on the held-out
-set was already at or near 100% before any fix — which means **the realistic ceiling for
-improvement on unseen data is much smaller than the gap to 85–90% might suggest.**
+100% before and after, in all four categories (easy 10/10, medium 10/10,
+hard 7/7, unanswerable 3/3). The three unanswerable questions were still refused
+outright, which is the specific thing worth checking: the new clarification rule
+did **not** leak into questions that are perfectly clear.
+
+## Questions not measured (excluded from every figure above, not counted as wrong)
+
+| Run | Not measured | Why |
+|---|---|---|
+| hard-baseline (before) | **1** — `mv4` | Groq daily token cap reached mid-run |
+| heldout-before2, heldout-after, hard-after, easy-after | 0 | — |
+
+Two earlier runs were discarded entirely rather than reported: the first held-out
+baseline lost **9 of 30** questions this way, and its 66.7% was an artefact.
+
+## The gain has a mechanism, not just a number
+
+This is the part that makes the ambiguous result credible rather than lucky,
+and it replicates on both datasets:
+
+| | Held-out before → after | Hard before → after |
+|---|---|---|
+| Clarifying questions asked | 0 → **4** | 0 → **5** |
+| Confident guesses at ambiguous questions | 5 → **2** | 6 → **1** |
+
+Example — *"Which company is the worst?"*
+
+- **Before:** "Equifax received the highest number of complaints, with 2,049."
+- **After:** "I need to check what you mean: 'worst' could refer to the company
+  with the most complaints, the company with the lowest rate of timely
+  responses, or the company with the highest share of disputed complaints."
+
+### The cumulative-column fix, on the question that motivated it
+
+`am1`, "How many cases were there in total?" — COVID counts are running totals:
+
+| | SQL | Answer |
+|---|---|---|
+| Before | `SUM(confirmed)` over every date | **4,855,987** (~16× the truth) |
+| After | `SUM(confirmed) WHERE report_date = MAX(...)` | **304,061** (correct) |
+
+`am1` is **still scored wrong**, and correctly so: it is an ambiguous question and
+the right behaviour is to ask "total as of when?", which the agent did not do.
+The arithmetic is fixed; the behaviour is not. Reported this way because a
+category score of 5/6 would otherwise hide both halves of the result.
 
 ---
 
-## The fixes that are built and tested (131 unit tests pass)
+## Every remaining failure, with its reason
 
-Measured behaviour, from unit tests against real data — not from the benchmark.
+### Held-out set (3 of 30)
 
-1. **Clarifying questions.** The agent can now return a question instead of a guess
-   (`AgentAnswer.needs_clarification`), the UI renders it as a prompt to answer rather than
-   as a failure, and the scorer counts it as correct for ambiguous questions.
-2. **`find_values(column, search_text)`** — a 5th tool returning similar distinct values, so
-   the agent can check a spelling before filtering and after any zero-row result. Verified:
-   `Iran` returns `Iran` and `Iran (Islamic Republic of)` **without** dragging in `Iraq`;
-   `South Korea` finds `Korea, South` and `Republic of Korea`; `Atlantis` returns nothing.
-   Character-similarity scoring alone failed both of those cases, so it scores shared words
-   first.
-3. **Cumulative-column detection** in `schema.py`, marking running totals in the schema text
-   with an explicit instruction never to SUM them across dates. Verified: on the COVID data it
-   flags exactly `confirmed`, `deaths`, `recovered`, and nothing on the three other datasets.
-   It needed a non-negative guard because `latitude` passes a pure monotonicity test at
-   0.9855 against a 0.98 threshold.
-4. **Four worked examples** in the prompt, on generic invented tables
-   (`tickets`, `meter_readings`, `shipments`) — deliberately *not* the evaluation datasets.
+**`hi4` — impossible — a genuine regression caused by a fix.**
+"What is each company's customer satisfaction score?" The data has no such
+column. Before, the agent refused. Now it asks a clarifying question that offers
+*timely-response rate* as a stand-in for satisfaction. Offering a proxy under the
+name the user asked for is worse than a plain refusal, because it sounds helpful.
+The clarification rule has generalised into the refusal category. The distinction
+it is missing: **ambiguous** means several valid readings exist in the data;
+**impossible** means none do.
 
-### Three fixes so this measurement failure cannot recur silently
+**`ha3` — ambiguous — still guesses.** "What's the response rate?" → answered
+97.5% (timely responses ÷ all complaints) without flagging that "response rate"
+could mean several things.
 
-5. **Infrastructure failures are no longer scored as wrong answers.** `evaluate.py` marks
-   them `SKIP / NOT MEASURED`, excludes them from every percentage, and prints how many were
-   lost. A run that loses questions can no longer look like a run that got them wrong.
-6. **The per-day limit is no longer retried.** It returns a `Retry-After` of several minutes
-   and then refuses anyway, so retrying turned one dead question into an 8-minute stall.
-7. **The two limits now give opposite advice to the user.** Telling someone to "wait a few
-   seconds" when their daily allowance is gone sends them round a loop that cannot succeed.
-   A latent bug was also fixed here: every wait was capped at 60s, truncating any
-   `Retry-After` longer than that.
+**`ha4` — ambiguous — still guesses.** "Show me the biggest problems." → listed
+the most frequent `issue` values. Defensible, but "biggest" could mean most
+frequent, most disputed, or most often untimely.
+
+### Hard set (5 of 30)
+
+**`ms5` — multi_step — the one regression here.** "On the last day in the data,
+what percentage of all confirmed cases were in the three worst-affected
+countries?" The agent wrote:
+
+```sql
+SELECT (146752.0 / 304061.0) * 100 AS pct
+```
+
+It hardcoded figures from an earlier step into the final query instead of
+deriving them in SQL, and answered 48.3% where gold is 52.75%. Before, it wrote a
+proper CTE and got it right. This is the most serious remaining defect: the SQL
+shown to the user is not a query that computes the answer, so it cannot be
+re-run or audited.
+
+**`ms4` — multi_step — wrong both before and after.** Asks for two dates. The
+agent answered "3 and 20"; gold is "3 and 22". It filters `confirmed > 1000` per
+row instead of summing per country first, so countries split across provinces are
+undercounted. *Before, the old scorer credited this answer* because it checked only
+gold's first row — it was never right.
+
+**`ms6` — multi_step — wrong both before and after.** Returns only the winning
+region where gold returns growth for all four.
+
+**`mv5` — messy_values — `find_values` half-worked.** "On how many separate days
+does the data report South Korea?" The query now covers `'South Korea'` and
+`'Korea, South'` — it did not before — but still misses `'Republic of Korea'`,
+so the count is 59 instead of the gold figure. The fix helped and did not finish
+the job.
+
+**`am1` — ambiguous** — described above.
+
+### Easy set (0 of 30)
 
 ---
 
-## What is needed to finish the measurement
+## What not to claim
 
-The remaining work is four benchmark runs (held-out before — to reach the 9 unmeasured
-behavioural questions — then held-out, hard and easy after). That is ~675,000 tokens.
-Options, in order of how honest the resulting numbers would be:
+**1. +2 questions is within noise; the category shift is not.** The held-out
+overall moved 25/30 → 27/30. On its own that is too small to defend. What *is*
+defensible is the ambiguous category moving 1/6 → 4/6 **together with** the
+mechanism counter going 0 → 4 clarifications, and the same pattern appearing
+independently on the hard set (0/6 → 5/6, 0 → 5). Quote the behaviour change, not
+the 6.7-point accuracy change.
 
-1. **Run them across ~4 days** on the free tier, one benchmark per day. Costs nothing.
-2. **Groq Dev Tier** (paid) — raises the daily cap and the whole set runs in about an hour.
-3. **Halve each benchmark to 15 questions.** Fits roughly one run per day, but a 15-question
-   set has ±13% noise on a single category, which is too coarse to detect the change in the
-   6 ambiguous questions that actually matter. Not recommended.
+**2. The provider is not deterministic at temperature 0.** `hs4` passed in one
+held-out run and failed in another with the identical agent, questions and gold
+SQL. A one- or two-question difference between runs is not evidence of anything.
 
-A pre-fix agent is preserved as a git worktree at commit `21b2aab` so the before-run can be
-reproduced exactly whenever budget allows.
+**3. Four of five held-out categories had no headroom.** messy_values, typo and
+multi_step were already 100% before any fix. The 90% figure is mostly carried by
+work that predates these four fixes; they moved one category and broke one
+question elsewhere.
+
+**Net effect on unseen data, stated plainly:** the agent stopped guessing at 3 of
+6 under-specified questions and started asking which reading was meant, at the
+cost of one question where it should have refused outright and instead offered a
+proxy measure. Everything else is unchanged.
+
+## The methodology mistake worth recording
+
+Three measurement attempts were destroyed before the cause was found, and the
+first two produced *plausible but wrong* numbers rather than obvious errors:
+
+1. Groq's free tier caps **tokens per day at 200,000**, and only the per-minute
+   limit (8,000) appears in the response headers — the daily one is in the error
+   body alone. Two baselines were reported as 66.7% because the scorer counted
+   questions the API had refused as wrong answers.
+2. A saved score is only comparable to a score from the **same scorer**. The hard
+   baseline was scored before the multi-row answer-matching fix; comparing
+   tonight's run against its saved verdicts invented a second multi_step
+   regression that did not exist. `eval/rescore.py` exists for this and should be
+   run *before* reading any before/after diff, not after.
+
+Both now have guards: `evaluate.py` marks an API failure `NOT MEASURED` and keeps
+it out of every percentage, and 15 tests in `tests/test_eval_resume.py` cover that
+rule and the `--resume` support. 146 tests pass.
+
+A benchmark that counts infrastructure failures as reasoning failures reports a
+number that is wrong and believable at the same time. That is the single most
+useful thing this exercise produced.
