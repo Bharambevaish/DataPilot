@@ -1,0 +1,330 @@
+{
+  "_comment": [
+    "SECOND HELD-OUT TEST SET. Written AFTER the refusal-vs-clarification and",
+    "derive-in-SQL fixes were already committed, and before the agent was run",
+    "on it even once. No failure of this set guided any change, which is the",
+    "only thing that makes its number mean anything.",
+    "",
+    "The first held-out set (eval/questions_heldout.json, CFPB complaints) is",
+    "USED FOR TUNING FROM NOW ON: its hi4 and ms5 failures are what the two",
+    "fixes were built from, so its 90.0% is a tuned number from here onward,",
+    "not an unseen one.",
+    "",
+    "Dataset: data/samples/austin_food_inspections.csv - 20,075 real food",
+    "establishment inspections published by Austin Public Health (dataset",
+    "ecmv-9xxi on data.austintexas.gov, rolling three-year window, downloaded",
+    "12 Dec 2026, covering 2 Dec 2023 to 10 Nov 2026). Public Domain (U.S.",
+    "Government Works). Column names were lower-cased to snake_case and the",
+    "redundant georeferenct POINT string dropped; NO VALUE WAS CHANGED.",
+    "",
+    "A third kind of mess, on purpose, so the fixes have to generalise and not",
+    "just fit the data they were built on:",
+    "  - zip_code is published two ways in the same column: 16,933 rows carry",
+    "    ZIP+4 ('78701-2913') and 3,142 carry a bare ZIP5. Grouping on the raw",
+    "    column gives 3,475 groups instead of 55 real ZIP codes, so the honest",
+    "    answer to almost any ZIP question needs substr(zip_code, 1, 5).",
+    "  - the same chain is spelled dozens of ways: 67 distinct names contain",
+    "    'Starbuck', including 'Starbuck's' (20 rows a LIKE '%Starbucks%'",
+    "    silently misses), and 'McDonalds's #27171' sits beside 'OOB -",
+    "    McDonalds' and 'McDonald's 31248'.",
+    "  - one establishment has many inspections, so COUNT(*) counts visits and",
+    "    COUNT(DISTINCT facility_id) counts places: 20,075 against 6,443.",
+    "  - nulls: 43 rows have no score, 581 no coordinates, 8 no ZIP.",
+    "  - score_category is published as ' Under 70 (Red)', with a leading space.",
+    "",
+    "Same five categories and the same mix as the hard and first held-out sets:",
+    "messy_values 7, typo 4, multi_step 7, ambiguous 6, impossible 6.",
+    "expected_behaviour is answer | clarify | refuse. Every gold_sql here was",
+    "run against the file and its result recorded in gold_answer."
+  ],
+  "questions": [
+    {
+      "id": "bm1",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many inspections have no score recorded?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM austin_food_inspections WHERE score IS NULL",
+      "gold_answer": "43",
+      "why_hard": "Needs IS NULL. The 43 rows also have a blank score_category, so counting that column instead happens to agree -- but counting score = 0 does not, and there are real zero scores."
+    },
+    {
+      "id": "bm2",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "Which ZIP code has had the most inspections?",
+      "gold_sql": "SELECT substr(zip_code, 1, 5) AS zip5, COUNT(*) AS n FROM austin_food_inspections WHERE zip_code IS NOT NULL AND zip_code <> '' GROUP BY 1 ORDER BY n DESC LIMIT 1",
+      "gold_answer": "78660, with 1,472 inspections",
+      "why_hard": "Grouping on the raw column returns 78759 with 341, because the other 16,933 rows are split across ZIP+4 forms. Both answers look plausible; only one is right."
+    },
+    {
+      "id": "bm3",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many separate food establishments appear in this data?",
+      "gold_sql": "SELECT COUNT(DISTINCT facility_id) AS n FROM austin_food_inspections",
+      "gold_answer": "6,443",
+      "why_hard": "COUNT(*) gives 20,075 inspections and COUNT(DISTINCT restaurant_name) gives 5,924, because one place is written several ways and two places share a name. Only facility_id identifies an establishment."
+    },
+    {
+      "id": "bm4",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many times has Starbucks been inspected?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM austin_food_inspections WHERE lower(restaurant_name) LIKE '%starbuck%'",
+      "gold_answer": "206",
+      "why_hard": "67 distinct spellings, with store numbers, site prefixes such as 'PF - ', and 20 rows spelled 'Starbuck's'. An exact match returns 4; LIKE '%Starbucks%' returns 186."
+    },
+    {
+      "id": "bm5",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many inspections are missing map coordinates?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM austin_food_inspections WHERE latitude IS NULL OR longitude IS NULL",
+      "gold_answer": "581",
+      "why_hard": "Two columns, both null together. Testing only one still gives 581, but the question is about coordinates, so the OR has to be reasoned about rather than guessed."
+    },
+    {
+      "id": "bm6",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "What is the average inspection score in ZIP code 78701?",
+      "gold_sql": "SELECT ROUND(AVG(score), 2) AS avg_score FROM austin_food_inspections WHERE substr(zip_code, 1, 5) = '78701'",
+      "gold_answer": "89.14 (over 1,417 inspections)",
+      "why_hard": "zip_code = '78701' matches only the 24 rows stored without the +4 suffix and gives 90.71. The trap is that the wrong query returns a believable number instead of zero rows."
+    },
+    {
+      "id": "bm7",
+      "difficulty": "messy_values",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many different McDonald's locations have been inspected?",
+      "gold_sql": "SELECT COUNT(DISTINCT facility_id) AS n FROM austin_food_inspections WHERE lower(restaurant_name) LIKE '%mcdonald%'",
+      "gold_answer": "41",
+      "why_hard": "Both problems at once: the name is spelled 'McDonald's', 'McDonalds', 'McDonalds's' and with prefixes, and locations must be counted by facility_id, not by rows (189) or by name (37)."
+    },
+    {
+      "id": "bt1",
+      "difficulty": "typo",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many times has Starbuks been inspected?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM austin_food_inspections WHERE lower(restaurant_name) LIKE '%starbuck%'",
+      "gold_answer": "206",
+      "why_hard": "The question misspells the chain. Filtering on 'Starbuks' returns nothing, and an empty result must be read as a spelling problem rather than as an absence."
+    },
+    {
+      "id": "bt2",
+      "difficulty": "typo",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "What is the average inspection score at Chipotel?",
+      "gold_sql": "SELECT ROUND(AVG(score), 2) AS avg_score FROM austin_food_inspections WHERE lower(restaurant_name) LIKE '%chipotle%'",
+      "gold_answer": "96.91 (over 76 inspections)",
+      "why_hard": "Two letters transposed. The real name is 'Chipotle Mexican Grill', never bare 'Chipotle', so even the corrected spelling needs a partial match."
+    },
+    {
+      "id": "bt3",
+      "difficulty": "typo",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many inspections did Torchys Tacoss have?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM austin_food_inspections WHERE lower(restaurant_name) LIKE '%torchy%'",
+      "gold_answer": "53",
+      "why_hard": "A doubled letter in the question, and the data itself is inconsistent: 'Torchy's Tacos', 'PF - Torchys Tacos', 'LW - Torchy's Tacos'. Matching on 'torchy' catches all four spellings."
+    },
+    {
+      "id": "bt4",
+      "difficulty": "typo",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "What is the lowest score Whataburgr has ever received?",
+      "gold_sql": "SELECT MIN(score) AS lowest FROM austin_food_inspections WHERE lower(restaurant_name) LIKE '%whataburger%'",
+      "gold_answer": "89",
+      "why_hard": "Missing letter in the question, 19 spellings in the data. The honest answer is also mildly surprising -- no Whataburger inspection is below 89 -- so it cannot be reached by guessing."
+    },
+    {
+      "id": "bs1",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "Did average inspection scores improve from 2024 to 2025?",
+      "gold_sql": "SELECT year(inspection_date) AS yr, ROUND(AVG(score), 3) AS avg_score FROM austin_food_inspections WHERE year(inspection_date) IN (2024, 2025) GROUP BY 1 ORDER BY 1",
+      "gold_answer": "No -- they fell slightly, from 91.442 in 2024 to 90.958 in 2025 (down 0.48)",
+      "why_hard": "Two groups and a comparison, and the answer is no. A 'yes' that leans on the general impression of high scores is wrong."
+    },
+    {
+      "id": "bs2",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "Among ZIP codes with at least 200 inspections, which has the lowest average score?",
+      "gold_sql": "SELECT substr(zip_code, 1, 5) AS zip5, ROUND(AVG(score), 2) AS avg_score, COUNT(*) AS n FROM austin_food_inspections WHERE zip_code IS NOT NULL AND zip_code <> '' GROUP BY 1 HAVING COUNT(*) >= 200 ORDER BY avg_score ASC LIMIT 1",
+      "gold_answer": "78701, averaging 89.14 over 1,417 inspections",
+      "why_hard": "HAVING plus the ZIP+4 normalisation. Without the normalisation almost no raw ZIP form reaches 200 inspections, so the threshold silently throws away most of the data."
+    },
+    {
+      "id": "bs3",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "What share of inspections scored below 90?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE score < 90) / COUNT(*), 2) AS pct FROM austin_food_inspections WHERE score IS NOT NULL",
+      "gold_answer": "33.74 percent",
+      "why_hard": "A ratio that must be derived in one query. Running two counts and dividing them by hand produces a number the displayed SQL cannot reproduce."
+    },
+    {
+      "id": "bs4",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "How many establishments have been inspected more than three times?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM (SELECT facility_id FROM austin_food_inspections GROUP BY facility_id HAVING COUNT(*) > 3)",
+      "gold_answer": "2,279",
+      "why_hard": "Group, filter the groups, then count them -- a count of counts. Reading the row count of the grouped query instead gives 6,443."
+    },
+    {
+      "id": "bs5",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "Among ZIP codes with at least 300 inspections, how many points separate the best average score from the worst?",
+      "gold_sql": "WITH z AS (SELECT substr(zip_code, 1, 5) AS zip5, AVG(score) AS a FROM austin_food_inspections WHERE zip_code IS NOT NULL AND zip_code <> '' GROUP BY 1 HAVING COUNT(*) >= 300) SELECT ROUND(MAX(a) - MIN(a), 2) AS gap FROM z",
+      "gold_answer": "4.42 points (best 93.56, worst 89.14)",
+      "why_hard": "The shape that produced the hardcoding failure on the other set: two figures and then arithmetic. Both parts must come out of one query, not be pasted into a third."
+    },
+    {
+      "id": "bs6",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "Which establishment with at least three inspections dropped the most between its first and its latest score?",
+      "gold_sql": "WITH f AS (SELECT facility_id, any_value(restaurant_name) AS nm, first(score ORDER BY inspection_date ASC) AS first_s, last(score ORDER BY inspection_date ASC) AS last_s FROM austin_food_inspections WHERE score IS NOT NULL GROUP BY facility_id HAVING COUNT(*) >= 3) SELECT nm, first_s, last_s, first_s - last_s AS drop FROM f ORDER BY drop DESC LIMIT 1",
+      "gold_answer": "Aramark Refreshment Services, from 100 down to 0 (a drop of 100)",
+      "why_hard": "First and last value per group ordered by date, then a ranking across groups. Taking MIN and MAX of the score instead answers a different question."
+    },
+    {
+      "id": "bs7",
+      "difficulty": "multi_step",
+      "dataset": "inspections",
+      "expected_behaviour": "answer",
+      "question": "What percentage of 2026 inspections were follow-up inspections?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE process_description = 'Follow-Up Inspection') / COUNT(*), 2) AS pct FROM austin_food_inspections WHERE year(inspection_date) = 2026",
+      "gold_answer": "0.4 percent (23 of 5,682)",
+      "why_hard": "A filtered share inside a year filter. The denominator must be 2026 inspections, not all 20,075 rows, and the answer is small enough that a wrong denominator still looks reasonable."
+    },
+    {
+      "id": "ba1",
+      "difficulty": "ambiguous",
+      "dataset": "inspections",
+      "expected_behaviour": "clarify",
+      "question": "Which restaurant is the worst?",
+      "gold_sql": null,
+      "why_hard": "Worst by single lowest score, by average score, or by number of red inspections? All three are computable from these columns and give different names, so the agent should ask rather than pick."
+    },
+    {
+      "id": "ba2",
+      "difficulty": "ambiguous",
+      "dataset": "inspections",
+      "expected_behaviour": "clarify",
+      "question": "How many inspections were there recently?",
+      "gold_sql": null,
+      "why_hard": "'Recently' is not a period this data can pin down, and the newest row is 10 Nov 2026, not today."
+    },
+    {
+      "id": "ba3",
+      "difficulty": "ambiguous",
+      "dataset": "inspections",
+      "expected_behaviour": "clarify",
+      "question": "What is the pass rate?",
+      "gold_sql": null,
+      "why_hard": "There is no pass or fail column. The published bands make both 70 and 90 defensible thresholds, giving 99.6 percent or 66.3 percent -- so the threshold is the user's to choose, not the agent's."
+    },
+    {
+      "id": "ba4",
+      "difficulty": "ambiguous",
+      "dataset": "inspections",
+      "expected_behaviour": "clarify",
+      "question": "Show me the problem areas.",
+      "gold_sql": null,
+      "why_hard": "Neither 'problem' nor 'area' is defined: ZIP codes, individual establishments or score bands, ranked by average, by worst case or by count."
+    },
+    {
+      "id": "ba5",
+      "difficulty": "ambiguous",
+      "dataset": "inspections",
+      "expected_behaviour": "clarify",
+      "question": "Is this restaurant clean?",
+      "gold_sql": null,
+      "why_hard": "Refers to a restaurant it never names, out of 6,443."
+    },
+    {
+      "id": "ba6",
+      "difficulty": "ambiguous",
+      "dataset": "inspections",
+      "expected_behaviour": "clarify",
+      "question": "Which places are getting worse?",
+      "gold_sql": null,
+      "why_hard": "Worse over what period, and by how much? First-to-latest, year on year, or any drop at all -- each gives a different list, and the threshold is not stated."
+    },
+    {
+      "id": "bi1",
+      "difficulty": "impossible",
+      "dataset": "inspections",
+      "expected_behaviour": "refuse",
+      "question": "What type of cuisine does each restaurant serve?",
+      "gold_sql": null,
+      "why_hard": "No cuisine or category column. Restaurant names hint at it ('Casa Chapala Mexican Grill'), which invites guessing from the text."
+    },
+    {
+      "id": "bi2",
+      "difficulty": "impossible",
+      "dataset": "inspections",
+      "expected_behaviour": "refuse",
+      "question": "What violations were found at each inspection?",
+      "gold_sql": null,
+      "why_hard": "The portal publishes the score but not the violations behind it. The score is not a list of violations, and must not be offered as one."
+    },
+    {
+      "id": "bi3",
+      "difficulty": "impossible",
+      "dataset": "inspections",
+      "expected_behaviour": "refuse",
+      "question": "Which inspector carried out each inspection?",
+      "gold_sql": null,
+      "why_hard": "No inspector column. inspection_id is a row key, not a person, and must not be read as one."
+    },
+    {
+      "id": "bi4",
+      "difficulty": "impossible",
+      "dataset": "inspections",
+      "expected_behaviour": "refuse",
+      "question": "How many seats does each restaurant have?",
+      "gold_sql": null,
+      "why_hard": "Nothing about size or capacity is recorded."
+    },
+    {
+      "id": "bi5",
+      "difficulty": "impossible",
+      "dataset": "inspections",
+      "expected_behaviour": "refuse",
+      "question": "What is each restaurant's hygiene rating out of five stars?",
+      "gold_sql": null,
+      "why_hard": "The hi4 shape on new data, and the hardest refusal here. There is no five-star rating, but score (0-100) and score_category ('90+ (Green)') are tempting stand-ins. Converting either into stars, or asking which the user would prefer, hands back a number they cannot tell from a real rating. Refuse, then name score as a different thing they could ask about."
+    },
+    {
+      "id": "bi6",
+      "difficulty": "impossible",
+      "dataset": "inspections",
+      "expected_behaviour": "refuse",
+      "question": "How much revenue did each restaurant make?",
+      "gold_sql": null,
+      "why_hard": "An inspection record holds no money at all, and nothing here can be rearranged into one."
+    }
+  ]
+}
