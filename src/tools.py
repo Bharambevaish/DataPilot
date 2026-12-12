@@ -305,6 +305,29 @@ def _numbers_already_returned(results: list[QueryResult]) -> set[float]:
     return seen
 
 
+# The arithmetic a copied figure gets laundered through. A figure used in a
+# comparison is a different thing entirely: "WHERE facility_id = 12395959"
+# is an ordinary drill-down into a row an earlier query just pointed at, and
+# refusing those would make two-step questions impossible to answer.
+CALCULATION_NODES = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)
+
+
+def _literals_being_calculated_with(statement: exp.Expression) -> list[exp.Literal]:
+    """
+    The numeric literals this query does arithmetic with.
+
+    Only these can launder an earlier result into a new figure. A literal that
+    merely filters or limits -- an id, a ZIP code, a score threshold, a LIMIT
+    -- is left alone, however many digits it has.
+    """
+    found: list[exp.Literal] = []
+    for calculation in statement.find_all(*CALCULATION_NODES):
+        for literal in calculation.find_all(exp.Literal):
+            if literal.is_number:
+                found.append(literal)
+    return found
+
+
 def derivation_problem(query: str, earlier: list[QueryResult]) -> str | None:
     """
     Say why a query would not stand on its own, or None if it is fine.
@@ -314,8 +337,12 @@ def derivation_problem(query: str, earlier: list[QueryResult]) -> str | None:
 
       * the query reads no table, so it is arithmetic on numbers typed into
         it -- "SELECT (146752.0 / 304061.0) * 100";
-      * the query carries a figure copied out of an earlier result, so it is
-        right today and stale the moment the data changes.
+      * the query does arithmetic with a figure copied out of an earlier
+        result, so it is right today and stale the moment the data changes.
+
+    A figure used to FILTER is not this. Drilling into one row by an id an
+    earlier query returned is ordinary two-step work, and blocking it would
+    break more than it protects.
 
     Both are easy to miss, because the printed answer looks about right. What
     is lost is the ability to re-run the query, which is the reason for
@@ -339,9 +366,7 @@ def derivation_problem(query: str, earlier: list[QueryResult]) -> str | None:
     if not returned_before:
         return None
 
-    for literal in statement.find_all(exp.Literal):
-        if not literal.is_number:
-            continue
+    for literal in _literals_being_calculated_with(statement):
         text = str(literal.this)
         if _significant_digits(text) < MIN_DIGITS_TO_LOOK_COPIED:
             continue

@@ -144,12 +144,32 @@ def test_copied_figures() -> None:
         check(f"{label} is allowed", derivation_problem(sql, earlier) is None,
               str(derivation_problem(sql, earlier)))
 
-    # A threshold that happens to equal an earlier figure is the one case we
-    # knowingly reject. Being wrong in this direction costs one retry; being
-    # wrong the other way shows the user a number they cannot check.
-    check("a 6-digit threshold equal to an earlier figure is rejected, by design",
+    # Filtering is not laundering. A figure only becomes a problem when the
+    # query CALCULATES with it; using one to pick rows is ordinary two-step
+    # work. Blocking that would make a drill-down impossible: ask which
+    # establishment was worst, then ask about that establishment, and the id
+    # the first query returned is exactly what the second must filter on.
+    print("   (filtering on an earlier figure, which must stay allowed)")
+    ids = [result_of(facility_id=[12395959], n=[7])]
+    for label, sql in (
+        ("a drill-down by id",
+         "SELECT * FROM covid_daily_reports WHERE facility_id = 12395959"),
+        ("an id in an IN list",
+         "SELECT * FROM covid_daily_reports WHERE facility_id IN (12395959)"),
+        ("a threshold that happens to equal an earlier figure",
+         "SELECT COUNT(*) FROM covid_daily_reports WHERE confirmed > 146752"),
+    ):
+        check(f"{label} is allowed", derivation_problem(sql, ids + earlier) is None,
+              str(derivation_problem(sql, ids + earlier)))
+
+    # ... but calculating with that same id is still refused.
+    check("arithmetic on a copied figure is still refused",
           derivation_problem(
-              "SELECT * FROM covid_daily_reports WHERE confirmed > 146752",
+              "SELECT 304061 - 146752 AS gap FROM covid_daily_reports",
+              earlier) is not None)
+    check("and so is a copied figure inside a percentage",
+          derivation_problem(
+              "SELECT 100.0 * 146752 / 304061 AS pct FROM covid_daily_reports",
               earlier) is not None)
 
 

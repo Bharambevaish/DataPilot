@@ -80,8 +80,10 @@ RULES, in order of importance:
    number to type into the next query. When an answer needs arithmetic over
    two earlier results (a share, a ratio, a difference, a growth rate), write
    ONE query that reads the tables again and derives both parts itself, with
-   CTEs or sub-queries. Never paste a figure from an earlier step into SQL,
-   and never submit a query with no FROM clause: the user is shown the query
+   CTEs or sub-queries. Never paste a figure from an earlier step into a
+   calculation (filtering on one is fine -- looking up a row by an id an
+   earlier query returned is ordinary two-step work), and never submit a
+   query with no FROM clause: the user is shown the query
    beside the answer, and a query that only restates numbers typed into it
    cannot be re-run or checked, and is wrong the moment a row changes. Such a
    query will be refused and handed back to you to rewrite.
