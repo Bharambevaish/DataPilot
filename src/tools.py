@@ -34,6 +34,10 @@ from typing import Any
 from src.data_loader import DataStore
 from src.executor import Executor, QueryError, QueryResult
 from src.schema import describe_table
+import pandas as pd
+import sqlglot
+from sqlglot import exp
+
 from src.sql_guard import UnsafeSQLError
 
 # How many result rows to show the model. Enough to reason about, small enough
@@ -265,6 +269,96 @@ class ChartRequest:
 
 
 # ---------------------------------------------------------------------------
+# Making sure the SQL actually computes the answer
+# ---------------------------------------------------------------------------
+
+# How many significant digits a numeric literal needs before we treat it as a
+# figure lifted from an earlier result rather than an ordinary threshold.
+# "1000" has one, "2020" has three, "146752" has six.
+MIN_DIGITS_TO_LOOK_COPIED = 4
+
+
+def _significant_digits(text: str) -> int:
+    """How many digits a numeric literal carries, ignoring padding zeros."""
+    digits = text.strip().lstrip("+-").replace(".", "").lstrip("0").rstrip("0")
+    return len(digits)
+
+
+def _numbers_already_returned(results: list[QueryResult]) -> set[float]:
+    """Every number any earlier query in this conversation returned."""
+    seen: set[float] = set()
+    for result in results:
+        frame = result.dataframe
+        if frame is None or frame.empty:
+            continue
+        for column in frame.columns:
+            for value in frame[column].tolist():
+                if value is None or isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float)):
+                    try:
+                        if pd.isna(value):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                    seen.add(float(value))
+    return seen
+
+
+def derivation_problem(query: str, earlier: list[QueryResult]) -> str | None:
+    """
+    Say why a query would not stand on its own, or None if it is fine.
+
+    The figures a user is shown have to be reproducible from the SQL shown
+    beside them. Two ways that breaks:
+
+      * the query reads no table, so it is arithmetic on numbers typed into
+        it -- "SELECT (146752.0 / 304061.0) * 100";
+      * the query carries a figure copied out of an earlier result, so it is
+        right today and stale the moment the data changes.
+
+    Both are easy to miss, because the printed answer looks about right. What
+    is lost is the ability to re-run the query, which is the reason for
+    showing it at all.
+    """
+    try:
+        statement = sqlglot.parse_one(query, read="duckdb")
+    except Exception:                                   # noqa: BLE001
+        return None            # a parse failure is the SQL guard's business
+    if statement is None:
+        return None
+
+    if not list(statement.find_all(exp.Table)):
+        return ("That query reads from no table, so it only restates numbers "
+                "already written into it and cannot be re-run when the data "
+                "changes. Write one query that derives the figure from the "
+                "tables: build the parts in a WITH clause or sub-queries, "
+                "then combine them in SQL.")
+
+    returned_before = _numbers_already_returned(earlier)
+    if not returned_before:
+        return None
+
+    for literal in statement.find_all(exp.Literal):
+        if not literal.is_number:
+            continue
+        text = str(literal.this)
+        if _significant_digits(text) < MIN_DIGITS_TO_LOOK_COPIED:
+            continue
+        try:
+            value = float(text)
+        except ValueError:
+            continue
+        if value in returned_before:
+            return (f"The number {text} in that query came from an earlier "
+                    "result, not from the data. Hard-coding it makes the "
+                    "query wrong as soon as the data changes. Derive it in "
+                    "SQL instead, with a WITH clause or a sub-query, so this "
+                    "one query computes the whole answer.")
+    return None
+
+
+# ---------------------------------------------------------------------------
 # The toolbox
 # ---------------------------------------------------------------------------
 
@@ -393,6 +487,14 @@ class ToolBox:
         The agent loop turns that message into the tool's reply, which is
         exactly what lets the model repair its own SQL.
         """
+        # Refuse a query that cannot stand on its own BEFORE running it. This
+        # goes down the same path as a SQL error, so the agent repairs it
+        # itself rather than the user being shown a figure they cannot check.
+        problem = derivation_problem(query, self.results)
+        if problem is not None:
+            self.failed_sql_attempts += 1
+            raise ValueError(problem)
+
         try:
             result = self.executor.run(query)
         except (UnsafeSQLError, QueryError) as error:

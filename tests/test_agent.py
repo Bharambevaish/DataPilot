@@ -23,8 +23,9 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src import logger                                        # noqa: E402
-from src.agent import (CLARIFY_PHRASE, REFUSAL_PHRASE, Agent,   # noqa: E402
-                       _looks_like_a_refusal)
+from src.agent import (CLARIFY_PHRASE, REFUSAL_PHRASE,         # noqa: E402
+                       SYSTEM_PROMPT, Agent,
+                       _looks_like_a_clarification, _looks_like_a_refusal)
 from src.data_loader import load_sample_dataset               # noqa: E402
 
 PASSED = 0
@@ -215,6 +216,93 @@ def test_clarification(store) -> None:
     plain = agent.ask("How many orders are there?", log=False)
     check("a normal answer is not flagged as a clarification",
           not plain.needs_clarification, plain.answer[:80])
+
+
+# ---------------------------------------------------------------------------
+# 2c. A measure the data does not hold is refused, not turned into a menu
+# ---------------------------------------------------------------------------
+
+def test_missing_metric_is_refused_not_clarified(store) -> None:
+    print("\n2c. A measure that is not in the data is refused, not substituted")
+
+    # The shape of the real failure. Asked for a customer satisfaction score,
+    # which the complaints data does not hold at all, the agent asked which
+    # stand-in the user would like -- as though the problem were unclear
+    # wording rather than missing data. The user cannot tell a timely-response
+    # rate offered under the name "satisfaction score" from the real thing,
+    # which makes this worse than saying no.
+    agent, _ = make_agent(store, [
+        ("text", f"{CLARIFY_PHRASE}: there is no satisfaction score here, but "
+                 f"I could use the timely-response rate instead. Which would "
+                 f"you like?"),
+    ])
+    wrong = agent.ask("What is the average customer satisfaction score?", log=False)
+    check("offering a stand-in does NOT count as a refusal",
+          not wrong.refused, wrong.answer[:90])
+    check("it is recorded as a clarification, so the benchmark scores it wrong",
+          wrong.needs_clarification, wrong.answer[:90])
+
+    # What the prompt now asks for instead: refuse in the first sentence, then
+    # name the columns that do exist as *different* things to ask about.
+    agent, _ = make_agent(store, [
+        ("text", f"That {REFUSAL_PHRASE} - sales holds no satisfaction or "
+                 f"rating column, so no satisfaction score can be calculated. "
+                 f"It does record quantity and revenue per order, which you "
+                 f"could ask about instead."),
+    ])
+    right = agent.ask("What is the average customer satisfaction score?", log=False)
+    check("a plain refusal is marked as a refusal", right.refused, right.answer[:90])
+    check("and is not mistaken for a question about meaning",
+          not right.needs_clarification, right.answer[:90])
+    check("naming the columns that do exist does not stop it being a refusal",
+          "quantity" in right.answer and right.refused)
+    check("no figure is attached to the columns it names",
+          not any(ch.isdigit() for ch in right.answer), right.answer[:90])
+
+    # The two detectors must disagree about these two answers, in this
+    # direction. The clarification check runs first in the agent, so a refusal
+    # that ends in a question would be filed as a clarification -- which is
+    # why the prompt tells it to refuse in a statement.
+    check("detector: the stand-in offer reads as a clarification",
+          _looks_like_a_clarification(wrong.answer))
+    check("detector: the refusal does not read as a clarification",
+          not _looks_like_a_clarification(right.answer))
+    check("detector: the refusal reads as a refusal",
+          _looks_like_a_refusal(right.answer))
+
+    # Tie the behaviour back to the instruction, so deleting the rule breaks
+    # a test rather than quietly costing accuracy on the next benchmark.
+    # The prompt is checked as the model receives it -- placeholders filled
+    # in, and line wrapping flattened, so that re-wrapping a paragraph does
+    # not fail a test about its meaning.
+    print("   (the instruction behind it)")
+    filled = SYSTEM_PROMPT.format(schema="(schema here)",
+                                  refusal_phrase=REFUSAL_PHRASE,
+                                  clarify_phrase=CLARIFY_PHRASE)
+    prompt = " ".join(filled.split())
+    check("the prompt forbids passing off a different measure",
+          "NEVER offer a different measure" in prompt)
+    check("the prompt forbids offering substitutes as a choice",
+          "never ask which substitute" in prompt)
+    check("the prompt still permits naming related columns",
+          "name, in one further sentence, the related columns that do exist"
+          in prompt)
+    check("the prompt bars a figure beside those columns",
+          "never with a figure attached" in prompt)
+    check("the ask-back rule is gated on the reading being computable",
+          "can actually be computed from the columns listed above" in prompt)
+    check("a worked example is included", "Example E" in prompt)
+
+    # And the example's own model answer must survive the detectors, because
+    # that is the wording the model copies.
+    block = prompt[prompt.index("Example E"):prompt.index("Example F")]
+    shown = block[block.index('Answer: "') + len('Answer: "'):]
+    shown = shown[:shown.index('"')]
+    check("the example's answer is classified as a refusal",
+          _looks_like_a_refusal(shown), shown[:90])
+    check("the example's answer asks no question", "?" not in shown, shown[:90])
+    check("the example shows the wrong behaviour too, to be avoided",
+          "Wrong:" in block and CLARIFY_PHRASE in block)
 
 
 # ---------------------------------------------------------------------------
@@ -450,6 +538,7 @@ def main() -> int:
         test_self_correction(store)
         test_refusal(store)
         test_clarification(store)
+        test_missing_metric_is_refused_not_clarified(store)
         test_answer_must_come_from_a_query(store)
         test_partial_result_is_kept(store)
         test_rate_limit_messages()
