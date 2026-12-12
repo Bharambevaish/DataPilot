@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -33,7 +34,8 @@ from src.data_loader import load_sample_dataset         # noqa: E402
 from src.executor import Executor                       # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
-QUESTION_FILES = ["questions.json", "questions_hard.json", "questions_heldout.json"]
+QUESTION_FILES = ["questions.json", "questions_hard.json", "questions_heldout.json",
+                  "questions_heldout2.json"]
 
 
 def load_all_questions() -> dict[str, dict]:
@@ -47,7 +49,52 @@ def load_all_questions() -> dict[str, dict]:
     return out
 
 
-def rescore(run_path: Path, questions: dict[str, dict]) -> None:
+def recompute_stats(results: list[dict], old: dict) -> dict:
+    """
+    Rebuild the stats block from the per-question rows.
+
+    Every number evaluate.py reports is derivable from the rows, so this
+    mirrors its definitions rather than patching a few fields and leaving the
+    rest stale -- a half-updated stats block is how a run starts lying.
+    Timing and turn counts are properties of the run, not of the scoring, so
+    they are carried over unchanged.
+    """
+    measured = [r for r in results if not r.get("unmeasured")]
+    answerable = [r for r in measured if not r.get("expected_refusal")]
+    unanswerable = [r for r in measured if r.get("expected_refusal")]
+
+    def accuracy(rows: list[dict]) -> float:
+        return round(100.0 * sum(1 for r in rows if r["correct"]) / max(len(rows), 1), 1)
+
+    stats = dict(old)
+    stats.update({
+        "total": len(results),
+        "measured": len(measured),
+        "unmeasured": len(results) - len(measured),
+        "correct": sum(1 for r in measured if r["correct"]),
+        "accuracy": accuracy(measured),
+        "execution_accuracy": round(
+            100.0 * sum(1 for r in answerable if r.get("execution_match"))
+            / max(len(answerable), 1), 1),
+        "answer_accuracy": round(
+            100.0 * sum(1 for r in answerable if r.get("answer_match"))
+            / max(len(answerable), 1), 1),
+        "refusal_accuracy": accuracy(unanswerable),
+        "clarified_when_asked_to": sum(
+            1 for r in results
+            if r.get("expected_behaviour") == "clarify" and r.get("asked_for_clarification")),
+        "refused_instead_of_clarifying": sum(
+            1 for r in results
+            if r.get("expected_behaviour") == "clarify"
+            and r.get("refused") and not r.get("asked_for_clarification")),
+        "guessed_at_an_ambiguous_question": sum(
+            1 for r in results
+            if r.get("expected_behaviour") == "clarify" and not r["correct"]),
+    })
+    return stats
+
+
+def rescore(run_path: Path, questions: dict[str, dict], write: bool = False) -> None:
     run = json.loads(run_path.read_text(encoding="utf-8"))
     results = run["results"]
 
@@ -56,14 +103,23 @@ def rescore(run_path: Path, questions: dict[str, dict]) -> None:
     executors = {name: Executor(stores[name], max_rows=1000) for name in datasets}
 
     changed: list[str] = []
+    unknown: list[str] = []
     old_correct = sum(1 for r in results if r["correct"])
     new_correct = 0
 
     try:
         for r in results:
             question = questions.get(r["id"])
+            if question is None:
+                # Its question set is not in QUESTION_FILES, so this row was
+                # NOT re-scored and its old verdict was kept. Silence here
+                # once produced a confident "nothing changed" over a whole run
+                # that had not been checked at all, so it is now reported.
+                unknown.append(r["id"])
+                new_correct += bool(r["correct"])
+                continue
             # Refusal and clarification questions do not use answer_states_gold.
-            if question is None or not question.get("gold_sql"):
+            if not question.get("gold_sql"):
                 new_correct += bool(r["correct"])
                 continue
 
@@ -75,8 +131,9 @@ def rescore(run_path: Path, questions: dict[str, dict]) -> None:
             if now_answer != bool(r.get("answer_match")) or now_correct != bool(r["correct"]):
                 changed.append(
                     f"    {r['id']:5} answer_match {r.get('answer_match')} -> {now_answer}"
-                    f"   correct {r['correct']} -> {now_correct}"
-                )
+                    f"   correct {r['correct']} -> {now_correct}")
+            r["answer_match"] = now_answer
+            r["correct"] = now_correct
     finally:
         for executor in executors.values():
             executor.close()
@@ -93,10 +150,29 @@ def rescore(run_path: Path, questions: dict[str, dict]) -> None:
         print("\n".join(changed))
     else:
         print("  no question changed verdict")
+    if unknown:
+        print(f"  NOT RE-SCORED -- no question file here defines "
+              f"{len(unknown)} of these ids, so their old verdicts were kept: "
+              f"{', '.join(unknown[:8])}{' ...' if len(unknown) > 8 else ''}")
+        print("  Add their question set to QUESTION_FILES before trusting this run.")
+
+    if write:
+        if unknown:
+            print("  NOT WRITTEN: fix QUESTION_FILES first, or the saved file "
+                  "would mix re-scored rows with un-re-scored ones.")
+            return
+        run["stats"] = recompute_stats(results, run["stats"])
+        run["rescored"] = {"when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                           "questions_moved": len(changed)}
+        run_path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+        print(f"  written back to {run_path.name} "
+              f"(accuracy now {run['stats']['accuracy']}%)")
 
 
 def main() -> int:
-    wanted = sys.argv[1:]
+    arguments = sys.argv[1:]
+    write = "--write" in arguments
+    wanted = [a for a in arguments if not a.startswith("--")]
     paths = ([EVAL_DIR / f"run_{label}.json" for label in wanted]
              if wanted else sorted(EVAL_DIR.glob("run_*.json")))
     questions = load_all_questions()
@@ -105,7 +181,7 @@ def main() -> int:
         if not path.exists():
             print(f"(skipping {path.name}: not found)")
             continue
-        rescore(path, questions)
+        rescore(path, questions, write=write)
     print()
     return 0
 

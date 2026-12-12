@@ -204,9 +204,9 @@
       "dataset": "inspections",
       "expected_behaviour": "answer",
       "question": "Which establishment with at least three inspections dropped the most between its first and its latest score?",
-      "gold_sql": "WITH f AS (SELECT facility_id, any_value(restaurant_name) AS nm, first(score ORDER BY inspection_date ASC) AS first_s, last(score ORDER BY inspection_date ASC) AS last_s FROM austin_food_inspections WHERE score IS NOT NULL GROUP BY facility_id HAVING COUNT(*) >= 3) SELECT nm, first_s, last_s, first_s - last_s AS drop FROM f ORDER BY drop DESC LIMIT 1",
+      "gold_sql": "WITH f AS (SELECT facility_id, any_value(restaurant_name) AS nm, arg_min(score, inspection_date) AS first_s, arg_max(score, inspection_date) AS last_s FROM austin_food_inspections WHERE score IS NOT NULL GROUP BY facility_id HAVING COUNT(*) >= 3) SELECT nm, first_s, last_s, first_s - last_s AS score_drop FROM f ORDER BY score_drop DESC LIMIT 1",
       "gold_answer": "Aramark Refreshment Services, from 100 down to 0 (a drop of 100)",
-      "why_hard": "First and last value per group ordered by date, then a ranking across groups. Taking MIN and MAX of the score instead answers a different question."
+      "why_hard": "First and last value per group ordered by date, then a ranking across groups. Taking MIN and MAX of the score instead answers a different question. NOTE: the first version of this gold query used first(score ORDER BY inspection_date), which DuckDB runs but the project's own sqlglot guard rejects, so the question scored as a failure in the run of 12 Dec 2026 although the agent answered it correctly. Rewritten with arg_min/arg_max, which the guard accepts, and the run re-scored. The agent was not changed and not re-asked."
     },
     {
       "id": "bs7",

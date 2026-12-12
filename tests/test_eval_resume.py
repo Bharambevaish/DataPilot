@@ -131,12 +131,56 @@ def test_resume_retries_only_what_was_lost() -> None:
           E.load_measured("no-such-label-exists") == {})
 
 
+# ---------------------------------------------------------------------------
+# 3. Re-scoring a saved run
+# ---------------------------------------------------------------------------
+
+def test_rescore_rebuilds_stats_faithfully() -> None:
+    """
+    rescore --write must leave a run it did not change bit-for-bit the same.
+
+    It rebuilds the stats block from the rows instead of patching the one or
+    two fields that moved, because a block where accuracy has been updated
+    and answer_accuracy has not is worse than either number alone. The way
+    to prove the rebuild matches evaluate.py is to rebuild a run evaluate.py
+    wrote and compare every field.
+    """
+    print("\n3. Re-scoring rebuilds every stat, not just the ones that moved")
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eval"))
+    from rescore import recompute_stats                      # noqa: PLC0415
+
+    runs = sorted((Path(__file__).resolve().parent.parent / "eval").glob("run_*.json"))
+    check("there are saved runs to check against", bool(runs))
+
+    for path in runs:
+        run = json.loads(path.read_text(encoding="utf-8"))
+        rebuilt = recompute_stats(run["results"], run["stats"])
+        fields = ["total", "measured", "unmeasured", "correct", "accuracy",
+                  "execution_accuracy", "answer_accuracy", "refusal_accuracy",
+                  "clarified_when_asked_to", "refused_instead_of_clarifying",
+                  "guessed_at_an_ambiguous_question"]
+        wrong = {f: (run["stats"].get(f), rebuilt.get(f))
+                 for f in fields
+                 if f in run["stats"] and run["stats"][f] != rebuilt[f]}
+        check(f"{path.stem}: rebuilt stats match the saved ones", not wrong, str(wrong))
+
+    # And the timing fields, which scoring cannot change, are carried over.
+    run = json.loads(runs[0].read_text(encoding="utf-8"))
+    rebuilt = recompute_stats(run["results"], run["stats"])
+    for field in ("avg_seconds", "avg_llm_turns", "total_self_corrections"):
+        if field in run["stats"]:
+            check(f"{field} is carried over untouched",
+                  rebuilt[field] == run["stats"][field])
+
+
 def main() -> int:
     print("=" * 74)
     print("DataPilot evaluation-harness tests")
     print("=" * 74)
     test_infrastructure_failures_are_not_scored()
     test_resume_retries_only_what_was_lost()
+    test_rescore_rebuilds_stats_faithfully()
     print("\n" + "=" * 74)
     print(f"{PASSED} passed, {FAILED} failed")
     print("=" * 74)
