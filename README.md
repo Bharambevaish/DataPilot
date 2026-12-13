@@ -23,6 +23,9 @@ only then answers. Every number it reports comes from a query you can see.
 
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
+- [The full project guide](docs/PROJECT_GUIDE.md) -- every file, one question
+  traced end to end, the Windows setup, the testing checklist and the honest
+  weaknesses
 - [How it works](#how-it-works)
 - [Safety: three layers of defence](#safety-three-layers-of-defence)
 - [Evaluation results](#evaluation-results)
@@ -131,14 +134,29 @@ python tests/test_agent.py
 python tests/test_app.py
 ```
 
-All three need **no API key** and run in a couple of seconds (91 checks, and
-they pass on both Python 3.12 and 3.13):
+```bash
+python tests/test_schema.py
+```
+
+```bash
+python tests/test_derivation.py
+```
+
+```bash
+python tests/test_eval_resume.py
+```
+
+All six need **no API key** and run in a few seconds (229 checks, and they pass
+on both Python 3.12 and 3.13):
 
 | Suite | Checks | What it covers |
 |---|---|---|
 | `test_safety.py` | 30 | 6 kinds of safe query run; 18 kinds of dangerous query refused; row caps and the timeout enforced |
-| `test_agent.py` | 31 | the agent loop, driven by a *scripted* fake model so self-correction, refusal, the step cap and chart binding are proven deterministically |
+| `test_agent.py` | 62 | the agent loop, driven by a *scripted* fake model so self-correction, refusal, clarification, the step cap and chart binding are proven deterministically |
 | `test_app.py` | 30 | the Streamlit UI headless: startup data loading, demo-mode banner, uploads disabled, the question cap (including off-by-one), log privacy, missing sample files |
+| `test_schema.py` | 27 | the description the model is shown: types, null counts, value hints, date detection |
+| `test_derivation.py` | 45 | the derive-in-SQL guard, in both directions -- what it must refuse and what it must leave alone |
+| `test_eval_resume.py` | 35 | the evaluation harness: API losses are not scored as wrong, `--resume` re-asks only those, and a score over nothing measured reads as `n/a` |
 
 Add `--live` to `test_agent.py` to also ask the real model five questions,
 including one needing a JOIN and one the data cannot answer.
