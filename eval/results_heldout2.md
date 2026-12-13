@@ -35,7 +35,7 @@ answers to different questions.
 
 | Benchmark | Before the two fixes | After |
 |---|---|---|
-| Easy set — regression check | 100% (30/30) | *see note below* |
+| Easy set — regression check | 100% (30/30) | 100% (14/14 measured, 16 lost to the daily token cap) |
 | Hard set, COVID + sales *(tuning set)* | 69.0% (20/29) | 83.3% (25/30) |
 | Held-out CFPB *(tuning set from now on)* | 83.3% (25/30) | 90.0% (27/30) |
 | **Held-out Austin *(unseen)*** | **no before — see below** | **76.7% (23/30)** |
@@ -51,12 +51,25 @@ not independent of what I knew about the fixed agent's weaknesses. A single
 "after" number on genuinely unseen questions is worth more than a before/after
 pair where the "before" is reconstructed.
 
-**The easy regression check had not finished when this file was first
-written.** The 100% in the table is from the run of 7 December, which pre-dates
-today's two fixes. A fresh run was scheduled for 00:40 UTC on 13 December,
-after Groq's daily token quota resets, because one 30-question run costs about
-160k of the 200k daily allowance and the Austin run had already spent it. That
-row is updated below once the fresh run exists.
+**The easy regression check is only half finished, and the half that ran is
+clean.** A fresh run on the current build (`easy-after2`, 13 December) measured
+**14 of 30 questions and got all 14 right** — all ten `easy` questions and four
+of the `medium` ones. The other 16 were never asked: Groq's free tier allows
+200,000 tokens per day, the Austin run had spent most of the day's allowance,
+and the cap cut in at question 15. They are listed below and are **not counted
+as wrong** anywhere in this file.
+
+What the 14 do and do not tell us. They cover both sample datasets and both
+the `easy` and `medium` bands, and nothing in them regressed, so the two fixes
+did not break ordinary single-step and grouped-aggregate questions. They do
+**not** cover the three `unanswerable` questions — the check that matters most
+for a change to the refusal rule — because all three were in the lost 16. On
+that specific risk the evidence here is the Austin set's 6/6 refusals and
+`tests/test_agent.py`, not this run.
+
+The remaining 16 are being re-asked with `evaluate.py --resume`, which keeps
+the 14 already measured and asks only the ones the API refused, once the daily
+allowance frees. This table is updated when they land.
 
 ---
 
@@ -85,8 +98,18 @@ Other measures from the same run:
 | Average time per question | 7.1 s |
 | Average model turns per question | 1.83 |
 
-**Questions not measured because of API limits: none.** All 30 were asked and
-answered. Nothing is excluded from the accuracy above.
+**Questions not measured because of API limits: none, on this set.** All 30
+Austin questions were asked and answered; nothing is excluded from the
+accuracy above.
+
+The easy regression run is the one that lost questions. Listed separately and
+excluded from every score in this file, never counted as wrong:
+
+| Lost to the daily token cap (16) | Band |
+|---|---|
+| `m05` `m06` `m07` `m08` `m09` `m10` | medium |
+| `h01` `h02` `h03` `h04` `h05` `h06` `h07` | hard |
+| `u01` `u02` `u03` | unanswerable |
 
 ---
 
@@ -209,9 +232,21 @@ neither was an agent problem.
    now reported by id and counted, and `--write` refuses to save a file that
    mixes re-scored rows with un-re-scored ones.
 
+3. **A score over nothing was printed as 0%.** The easy regression run lost all
+   three unanswerable questions to the token cap, and still reported
+   `refusals correct 0.0%` — which reads as the agent failing every refusal it
+   was given, when it was given none. "None correct" and "none asked" are
+   opposite claims and were sharing one representation. Both `evaluate.py` and
+   `rescore.py` now return `None` and print `n/a` for an empty subset, and
+   `rescore.py`'s printed accuracy now divides by the measured questions
+   rather than by every row, which is the same mistake that once put two
+   baselines ten points below the truth.
+
 A benchmark that blames the agent for the harness's bugs reports a number that
-is wrong and believable at the same time. That has now happened three times in
-this project, in three different ways, which is why each one is written down.
+is wrong and believable at the same time. That has now happened four times in
+this project, in four different ways, which is why each one is written down.
+Three of the four were found only because a number looked odd rather than
+wrong, which is the argument for writing the odd ones down too.
 
 ---
 

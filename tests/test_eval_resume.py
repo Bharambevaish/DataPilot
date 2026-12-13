@@ -174,6 +174,56 @@ def test_rescore_rebuilds_stats_faithfully() -> None:
                   rebuilt[field] == run["stats"][field])
 
 
+# ---------------------------------------------------------------------------
+# 4. "None measured" must not be reported as "none correct"
+# ---------------------------------------------------------------------------
+
+def test_nothing_measured_is_not_zero_percent() -> None:
+    """
+    A score over an empty set is n/a, not 0%.
+
+    A real run lost all three unanswerable questions to the daily token cap
+    and still printed "refusals correct 0.0%", which reads as the agent
+    failing every refusal it was given when it was given none. 0.0 and "not
+    asked" are opposite claims and must not share a representation.
+    """
+    print("\n4. A score over nothing measured reads as n/a, not 0%")
+
+    summary = E.RunSummary(label="t", model="m", value_hints=True, when="now")
+    # Two answerable questions measured, both right; the unanswerable one lost.
+    summary.results.append(E.QuestionResult(
+        id="a1", difficulty="easy", dataset="sales", question="q",
+        expected_behaviour="answer", correct=True))
+    summary.results.append(E.QuestionResult(
+        id="a2", difficulty="easy", dataset="sales", question="q",
+        expected_behaviour="answer", correct=True))
+    summary.results.append(E.QuestionResult(
+        id="u1", difficulty="unanswerable", dataset="sales", question="q",
+        expected_behaviour="refuse", expected_refusal=True,
+        correct=False, unmeasured=True))
+
+    stats = summary.stats()
+    check("overall accuracy counts only what was measured", stats["accuracy"] == 100.0,
+          str(stats["accuracy"]))
+    check("refusal accuracy is None, not 0.0", stats["refusal_accuracy"] is None,
+          str(stats["refusal_accuracy"]))
+    check("the lost question is counted as unmeasured", stats["unmeasured"] == 1)
+    check("and is not counted as wrong", stats["correct"] == 2)
+
+    # The same distinction must survive a rebuild by rescore.py.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eval"))
+    from rescore import recompute_stats                      # noqa: PLC0415
+    rows = [{"id": "a1", "correct": True, "unmeasured": False, "expected_refusal": False,
+             "execution_match": True, "answer_match": True, "expected_behaviour": "answer"},
+            {"id": "u1", "correct": False, "unmeasured": True, "expected_refusal": True,
+             "execution_match": False, "answer_match": False, "expected_behaviour": "refuse"}]
+    rebuilt = recompute_stats(rows, {})
+    check("rescore agrees: refusal accuracy is None",
+          rebuilt["refusal_accuracy"] is None, str(rebuilt["refusal_accuracy"]))
+    check("rescore agrees: overall is over the measured rows only",
+          rebuilt["accuracy"] == 100.0, str(rebuilt["accuracy"]))
+
+
 def main() -> int:
     print("=" * 74)
     print("DataPilot evaluation-harness tests")
@@ -181,6 +231,7 @@ def main() -> int:
     test_infrastructure_failures_are_not_scored()
     test_resume_retries_only_what_was_lost()
     test_rescore_rebuilds_stats_faithfully()
+    test_nothing_measured_is_not_zero_percent()
     print("\n" + "=" * 74)
     print(f"{PASSED} passed, {FAILED} failed")
     print("=" * 74)

@@ -63,8 +63,12 @@ def recompute_stats(results: list[dict], old: dict) -> dict:
     answerable = [r for r in measured if not r.get("expected_refusal")]
     unanswerable = [r for r in measured if r.get("expected_refusal")]
 
-    def accuracy(rows: list[dict]) -> float:
-        return round(100.0 * sum(1 for r in rows if r["correct"]) / max(len(rows), 1), 1)
+    def accuracy(rows: list[dict]) -> float | None:
+        # None, not 0.0, when nothing was measured -- see Summary.accuracy in
+        # evaluate.py. "0% of nothing" reads as total failure.
+        if not rows:
+            return None
+        return round(100.0 * sum(1 for r in rows if r["correct"]) / len(rows), 1)
 
     stats = dict(old)
     stats.update({
@@ -141,10 +145,16 @@ def rescore(run_path: Path, questions: dict[str, dict], write: bool = False) -> 
             store.cleanup()
 
     total = len(results)
-    print(f"\n{run['label']}  ({total} questions)")
-    print(f"  accuracy: {round(100.0 * old_correct / total, 1)}%  ->  "
-          f"{round(100.0 * new_correct / total, 1)}%   "
-          f"({old_correct}/{total} -> {new_correct}/{total})")
+    # Divide by what was MEASURED, as evaluate.py does. Dividing by every row
+    # counts questions the API refused as wrong answers, which is how this
+    # project once reported two baselines ten points below the truth.
+    measured = sum(1 for r in results if not r.get("unmeasured"))
+    print(f"\n{run['label']}  ({total} questions"
+          f"{f', {total - measured} not measured' if measured != total else ''})")
+    print(f"  accuracy over the {measured} measured: "
+          f"{round(100.0 * old_correct / max(measured, 1), 1)}%  ->  "
+          f"{round(100.0 * new_correct / max(measured, 1), 1)}%   "
+          f"({old_correct}/{measured} -> {new_correct}/{measured})")
     if changed:
         print("  questions whose score moved:")
         print("\n".join(changed))

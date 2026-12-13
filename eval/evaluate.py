@@ -482,11 +482,19 @@ class RunSummary:
         """
         return [r for r in self.results if not r.unmeasured]
 
-    def accuracy(self, subset: list[QuestionResult] | None = None) -> float:
+    def accuracy(self, subset: list[QuestionResult] | None = None) -> float | None:
+        """
+        Share of a subset answered correctly, or None if none was measured.
+
+        None rather than 0.0, because they mean opposite things. A run that
+        lost all three unanswerable questions to the API once reported
+        "refusals correct 0.0%", which reads as the agent failing every
+        refusal when in fact it was never asked one.
+        """
         rows = self.measured() if subset is None else [
             r for r in subset if not r.unmeasured]
         if not rows:
-            return 0.0
+            return None
         return round(100.0 * sum(r.correct for r in rows) / len(rows), 1)
 
     def by_difficulty(self) -> dict[str, tuple[int, int, float]]:
@@ -644,8 +652,11 @@ def save_run(summary: RunSummary) -> Path:
 def print_summary(summary: RunSummary) -> None:
     stats = summary.stats()
     print(f"\n=== {summary.label} ===")
-    print(f"  overall accuracy        {stats['accuracy']}%  "
-          f"({stats['correct']}/{stats['measured']} measured)")
+    if stats['accuracy'] is None:
+        print("  overall accuracy        n/a  -- NOTHING was measured; see below")
+    else:
+        print(f"  overall accuracy        {stats['accuracy']}%  "
+              f"({stats['correct']}/{stats['measured']} measured)")
     if stats['unmeasured']:
         print(f"  NOT MEASURED            {stats['unmeasured']} of {stats['total']} "
               f"questions -- the API rate-limited them away, so they are")
@@ -655,7 +666,10 @@ def print_summary(summary: RunSummary) -> None:
         print(f"    {level:14}        {percent}%  ({correct}/{total})")
     print(f"  execution accuracy      {stats['execution_accuracy']}%  (strict table match)")
     print(f"  answer accuracy         {stats['answer_accuracy']}%  (figure stated in the sentence)")
-    print(f"  refusals correct        {stats['refusal_accuracy']}%")
+    if stats['refusal_accuracy'] is None:
+        print("  refusals correct        n/a  (no unanswerable question was measured)")
+    else:
+        print(f"  refusals correct        {stats['refusal_accuracy']}%")
     print(f"  self-correction rate    {stats['self_correction_rate']}%  "
           f"({stats['total_self_corrections']} corrections in total)")
     print(f"  average time            {stats['avg_seconds']}s per question")
