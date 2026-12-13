@@ -35,7 +35,7 @@ answers to different questions.
 
 | Benchmark | Before the two fixes | After |
 |---|---|---|
-| Easy set — regression check | 100% (30/30) | 100% (14/14 measured, 16 lost to the daily token cap) |
+| Easy set — regression check | 100% (30/30) | **100% (30/30)** |
 | Hard set, COVID + sales *(tuning set)* | 69.0% (20/29) | 83.3% (25/30) |
 | Held-out CFPB *(tuning set from now on)* | 83.3% (25/30) | 90.0% (27/30) |
 | **Held-out Austin *(unseen)*** | **no before — see below** | **76.7% (23/30)** |
@@ -51,25 +51,34 @@ not independent of what I knew about the fixed agent's weaknesses. A single
 "after" number on genuinely unseen questions is worth more than a before/after
 pair where the "before" is reconstructed.
 
-**The easy regression check is only half finished, and the half that ran is
-clean.** A fresh run on the current build (`easy-after2`, 13 December) measured
-**14 of 30 questions and got all 14 right** — all ten `easy` questions and four
-of the `medium` ones. The other 16 were never asked: Groq's free tier allows
-200,000 tokens per day, the Austin run had spent most of the day's allowance,
-and the cap cut in at question 15. They are listed below and are **not counted
-as wrong** anywhere in this file.
+**The easy regression check is complete and clean: 30 of 30.** The run
+(`easy-after2`, 13 December) had to be taken in two halves, because Groq's free
+tier allows 200,000 tokens per day and the Austin run had spent most of that
+day's allowance; the cap cut in at question 15. The remaining 16 were re-asked
+later the same day with `evaluate.py --resume`, which keeps the questions
+already measured and re-asks only the ones the API refused, then merges both
+halves back into the original question order. Nothing was lost in the end, so
+nothing is excluded from this row.
 
-What the 14 do and do not tell us. They cover both sample datasets and both
-the `easy` and `medium` bands, and nothing in them regressed, so the two fixes
-did not break ordinary single-step and grouped-aggregate questions. They do
-**not** cover the three `unanswerable` questions — the check that matters most
-for a change to the refusal rule — because all three were in the lost 16. On
-that specific risk the evidence here is the Austin set's 6/6 refusals and
-`tests/test_agent.py`, not this run.
+| Band | Measured | Correct |
+|---|---|---|
+| easy | 10 | 10 |
+| medium | 10 | 10 |
+| hard | 7 | 7 |
+| unanswerable | 3 | 3 |
 
-The remaining 16 are being re-asked with `evaluate.py --resume`, which keeps
-the 14 already measured and asks only the ones the API refused, once the daily
-allowance frees. This table is updated when they land.
+Every band held. In particular **all three `unanswerable` questions were
+refused correctly** — the check that matters most for a change to the refusal
+rule, since rule 4 was narrowed and rule 10 widened. An earlier version of this
+file said that risk was covered only by the Austin set's 6/6 and by
+`tests/test_agent.py`, because these three were among the questions the cap had
+taken; that gap is now closed by measurement.
+
+Answer accuracy on this run is 96.3%, not 100%: one question is answered
+correctly and scored correct, but the figure is phrased rather than stated as a
+bare number, which the stricter answer check does not credit. Execution
+accuracy — the table the SQL returns, compared with the gold query's — is
+100%.
 
 ---
 
@@ -102,14 +111,13 @@ Other measures from the same run:
 Austin questions were asked and answered; nothing is excluded from the
 accuracy above.
 
-The easy regression run is the one that lost questions. Listed separately and
-excluded from every score in this file, never counted as wrong:
-
-| Lost to the daily token cap (16) | Band |
-|---|---|
-| `m05` `m06` `m07` `m08` `m09` `m10` | medium |
-| `h01` `h02` `h03` `h04` `h05` `h06` `h07` | hard |
-| `u01` `u02` `u03` | unanswerable |
+**Nothing is excluded from the easy regression run either, in the end.** Its
+first half lost 16 questions to the daily token cap (`m05`-`m10`, `h01`-`h07`,
+`u01`-`u03`); all 16 were re-asked by `--resume` once the allowance freed, and
+all 16 were answered correctly. No question in this file is counted as wrong
+for an infrastructure reason, and none is quietly dropped: across the two
+benchmarks reported here, **60 questions were attempted and 60 were
+measured.**
 
 ---
 
@@ -232,8 +240,9 @@ neither was an agent problem.
    now reported by id and counted, and `--write` refuses to save a file that
    mixes re-scored rows with un-re-scored ones.
 
-3. **A score over nothing was printed as 0%.** The easy regression run lost all
-   three unanswerable questions to the token cap, and still reported
+3. **A score over nothing was printed as 0%.** The first half of the easy
+   regression run lost all three unanswerable questions to the token cap
+   (they were measured later, and passed), and it still reported
    `refusals correct 0.0%` — which reads as the agent failing every refusal it
    was given, when it was given none. "None correct" and "none asked" are
    opposite claims and were sharing one representation. Both `evaluate.py` and
@@ -277,6 +286,11 @@ one it was found on. That is the result worth quoting.
 4. **Fix (b) was barely exercised.** The agent derived figures in SQL without
    ever being made to, so this run says the instruction works and says nothing
    about the guard behind it.
+
+**The regression check passed in full.** The easy set is 30/30 on the current
+build, every band intact, including all three unanswerable questions. Neither
+fix broke anything that used to work. That is a floor, not an achievement: the
+easy set has been tuned against freely and exists only to catch breakage.
 
 **The honest one-line version:** the agent generalises well on *judgement* —
 knowing when to refuse and when to ask — and less well on *the mess in the

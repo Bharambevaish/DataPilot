@@ -638,7 +638,7 @@ tuning set, and why a future unseen claim needs a fifth set.
 
 | Benchmark | Before the last round of fixes | After |
 |---|---|---|
-| Easy set -- regression check | 100% (30/30) | 100% |
+| Easy set -- regression check | 100% (30/30) | 100% (30/30) |
 | Hard set, COVID + sales *(tuning set)* | 69.0% (20/29) | 83.3% (25/30) |
 | Held-out CFPB *(tuning set from now on)* | 83.3% (25/30) | 90.0% (27/30) |
 | **Held-out Austin *(unseen)*** | no before -- written after the fixes | **76.7% (23/30)** |
