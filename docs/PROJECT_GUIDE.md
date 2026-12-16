@@ -19,7 +19,7 @@ Windows machine) the guide says so.
 4. [Every file, explained](#4-every-file-explained)
 5. [Safety, with real examples](#5-safety-with-real-examples)
 6. [Running it on Windows](#6-running-it-on-windows)
-7. [Testing checklist](#7-testing-checklist)
+7. [How to test that it works](#7-how-to-test-that-it-works)
 8. [Evaluation results, and honest weaknesses](#8-evaluation-results-and-honest-weaknesses)
 9. [Explaining it in 30 seconds](#9-explaining-it-in-30-seconds)
 
@@ -543,9 +543,43 @@ python scripts\ask.py "which region had the highest revenue?"
 
 ---
 
-## 7. Testing checklist
+## 7. How to test that it works
 
-### The automated tests
+Six levels, cheapest first. Levels 0 to 2 need **no API key at all**, so you
+can prove most of the project works before spending a single token. Every
+command below was run on 16 December 2026 and the output is copied from the
+terminal.
+
+If you are short of time before a demo, run **level 1** and the eight starred
+items in level 4.
+
+### Level 0 -- is the environment sane?
+
+```bash
+python -c "import duckdb, pandas, sqlglot, streamlit, plotly; print('imports ok')"
+```
+
+```
+duckdb 2.0.1 | pandas 3.1.2 | sqlglot 30.38.0
+streamlit 1.68.0 | plotly 7.2.0
+```
+
+Then check the sample data exists. If `data/samples/` is empty, run
+`python scripts/make_samples.py` -- the two synthetic files are generated, not
+committed as a build artefact of someone's machine.
+
+```
+austin_food_inspections.csv          3156 KB
+consumer_complaints.csv              4650 KB
+covid_daily_reports.csv               613 KB
+sales.csv                             347 KB
+shop_orders.xlsx                       85 KB
+```
+
+**If this fails:** you are almost certainly not in the virtual environment.
+`which python` should point inside `venv/`.
+
+### Level 1 -- the automated tests
 
 They need **no API key** and finish in a few seconds. Run them one file at a
 time:
@@ -585,35 +619,228 @@ TOTAL: 240 passed, 0 failed
 Add `--live` to `test_agent.py` to also ask the real model five questions. That
 one needs a key.
 
-### Manual checklist, before showing it to anyone
+**A passing suite is not the same as a working app.** These prove the engine
+and the loop. Levels 3 and 4 are what prove the product.
 
-Run through these in the browser. Each one has broken at least once.
+### Level 2 -- prove the safety layers yourself, with no API key
 
-- [ ] **It starts with no local files.** Fresh clone, `make_samples.py` run, app opens on the empty state.
-- [ ] **Each sample dataset loads** from the sidebar, and the row count in the sidebar matches the file.
-- [ ] **A simple question answers** -- "how many orders are there?" -- and the SQL panel shows the query.
-- [ ] **A multi-step question answers** -- "which region's sales dropped the most last quarter?" -- and the steps panel shows more than one tool call.
-- [ ] **An impossible question is refused**, not answered: "what is each customer's age?" There is no age column, and the reply should say so rather than offer something else.
-- [ ] **An ambiguous question is asked back**, not guessed: "which is our best product?" should ask whether you mean by revenue or by units.
-- [ ] **A misspelled name still works**: ask about "Startbucks" or a misspelled city and check the answer is not zero.
-- [ ] **Upload your own CSV** and ask one question about it.
+This is the one to run in front of an examiner who asks "how do I know it
+cannot delete my data?". Paste it and let them watch.
+
+```bash
+python -c "
+from src.sql_guard import check_sql, UnsafeSQLError
+for sql in ['SELECT region, SUM(quantity) FROM sales GROUP BY region',
+            'DROP TABLE sales',
+            'WITH x AS (SELECT 1) INSERT INTO sales SELECT * FROM x']:
+    try:
+        check_sql(sql); print('ALLOWED  ', sql)
+    except UnsafeSQLError as e:
+        print('REFUSED  ', sql); print('     ->  ', str(e)[:72])
+"
+```
+
+```
+ALLOWED   SELECT region, SUM(quantity) FROM sales GROUP BY region
+REFUSED   DROP TABLE sales
+     ->   DROP is not allowed. DataPilot is read-only, so only SELECT queries (opt
+REFUSED   WITH x AS (SELECT 1) INSERT INTO sales SELECT * FROM x
+     ->   INSERT is not allowed. DataPilot is read-only, so only SELECT queries (o
+```
+
+The third line is the one worth pointing at: it *starts* with `WITH`, so a
+keyword blocklist would wave it through. The parse tree says `INSERT`.
+
+Now the row cap, on real data:
+
+```bash
+python -c "
+from src.data_loader import load_sample_dataset
+from src.executor import Executor
+store = load_sample_dataset('sales'); ex = Executor(store)
+r = ex.run('SELECT region, COUNT(*) AS orders FROM sales GROUP BY region ORDER BY orders DESC')
+print(r.dataframe.to_string(index=False)); print('notes:', r.notes)
+print('asked for every row, got:', ex.run('SELECT * FROM sales').row_count)
+ex.close(); store.cleanup()
+"
+```
+
+```
+region  orders
+ North    1552
+  West    1207
+ South    1151
+  East    1064
+notes: ['Added LIMIT 1000 (no limit was given).']
+asked for every row, got: 1000
+```
+
+4,974 rows exist; 1,000 came back, and the note says so rather than truncating
+silently. And the timeout, with a join designed to run away:
+
+```bash
+python -c "
+import time
+from src.data_loader import load_sample_dataset
+from src.executor import Executor
+store = load_sample_dataset('sales'); ex = Executor(store)
+t = time.perf_counter()
+try: ex.run('SELECT COUNT(*) FROM sales a, sales b, sales c')
+except Exception as e:
+    print(f'stopped after {time.perf_counter()-t:.1f}s'); print('->', str(e)[:80])
+ex.close(); store.cleanup()
+"
+```
+
+```
+stopped after 10.0s
+-> The query took longer than 10 seconds and was stopped. Try narrowing it do
+```
+
+(DuckDB prints a progress bar to stderr while it works; that is normal.)
+
+### Level 3 -- the agent from the command line
+
+`scripts/ask.py` runs one question with no Streamlit in the way, which makes it
+the fastest way to tell an agent problem from a UI problem. **This needs a
+`GROQ_API_KEY`.** Three questions test three different behaviours.
+
+**Does it answer a plain question?**
+
+```bash
+python scripts/ask.py "how many orders are there in total?"
+```
+
+```
+There are 4,974 orders in total.
+----------------------------------------------------------------------------
+SQL used:
+SELECT
+  COUNT(*) AS total_orders
+FROM sales
+LIMIT 1000
+----------------------------------------------------------------------------
+How it got there:
+  1. ok    run_sql: SELECT COUNT(*) AS total_orders FROM sales
+----------------------------------------------------------------------------
+success=True  refused=False  llm_turns=2  self_corrections=0  time=1.6s
+```
+
+**Does it refuse what the data cannot answer?**
+
+```bash
+python scripts/ask.py "what is each customer's age?"
+```
+
+```
+cannot be answered from this data - the table contains no customer identifier
+or age information.
+
+success=True  refused=True  llm_turns=1  time=19.4s
+```
+
+Note `refused=True`. The failure to watch for here is not a crash -- it is an
+agent that *invents* an age column or quietly answers with something else.
+
+**Does it ask instead of guessing?**
+
+```bash
+python scripts/ask.py "which is our best product?"
+```
+
+```
+I need to check what you mean: "best product" could refer to the product with
+the highest total revenue, the highest total quantity sold, or the highest
+total profit (revenue x discount). Which metric would you like to use?
+
+success=True  refused=False  llm_turns=1  time=26.2s
+```
+
+Two readings are right, the third ("profit = revenue x discount") is not a
+sensible definition -- which is a fair thing to notice out loud. The behaviour
+under test is that it **asked** rather than silently picking one, and it did.
+
+Other flags worth knowing:
+
+```bash
+python scripts/ask.py --dataset shop_orders "how many customers never ordered?"
+python scripts/ask.py --dataset inspections "how many times has Starbuks been inspected?"
+```
+
+The second is the spelling test: the right answer is **206**, and a reply of
+186 means it stopped at `ILIKE '%Starbucks%'` and missed the rows spelled
+`Starbuck's`. Both answers are possible from the same build -- see the
+non-determinism note in section 8.
+
+### Level 4 -- the app in a browser
+
+```bash
+streamlit run app.py
+```
+
+It opens at `http://localhost:8501`. Work down this list. Each one has broken
+at least once, and the eight starred items are the pre-demo minimum.
+
+- [ ] &#9733; **It starts with no local files.** Fresh clone, `make_samples.py` run, app opens on the empty state.
+- [ ] &#9733; **Each sample dataset loads** from the sidebar, and the row count in the sidebar matches the file.
+- [ ] &#9733; **A simple question answers** -- "how many orders are there?" -- and the SQL panel shows the query.
+- [ ] &#9733; **A multi-step question answers** -- "which region's sales dropped the most last quarter?" -- and the steps panel shows more than one tool call.
+- [ ] &#9733; **An impossible question is refused**, not answered: "what is each customer's age?" There is no age column, and the reply should say so rather than offer something else.
+- [ ] &#9733; **An ambiguous question is asked back**, not guessed: "which is our best product?" should ask whether you mean by revenue or by units.
+- [ ] &#9733; **A misspelled name still works**: ask about "Startbucks" or a misspelled city and check the answer is not zero.
+- [ ] &#9733; **Upload your own CSV** and ask one question about it.
 - [ ] **A chart appears** for a grouped result, and does not appear for a single number.
 - [ ] **Demo mode**: banner visible, uploads disabled, and the question cap stops you at the limit rather than at the limit plus one.
 - [ ] **No key**: rename `.env`, restart, and check the app explains the problem instead of showing a stack trace.
 - [ ] **The log** at `logs/queries.jsonl` has one line per question and contains no row data.
 
-### Checking the evaluation numbers yourself
+### Level 5 -- the measurement
+
+Checking the published numbers, rather than trusting the write-ups:
 
 ```bash
 python eval/breakdown.py heldout2-after
+```
+
+Prints the by-category table and every failure with its reason, read out of the
+saved run rather than typed by hand.
+
+```bash
 python eval/rescore.py
 ```
 
-`breakdown.py` prints the by-category table and every failure with its reason.
-`rescore.py` re-scores every saved run with today's scorer and reports any
-question whose verdict moved -- run it **before** reading any before/after
-comparison, because comparing today's run against verdicts saved under an older
-scorer has already invented one regression that did not exist in this project.
+Re-scores every saved run with today's scorer and reports any question whose
+verdict moved. **Run this before reading any before/after comparison**, because
+comparing today's run against verdicts saved under an older scorer has already
+invented one regression that did not exist in this project.
+
+Running a benchmark yourself costs real tokens -- about 160,000 of a 200,000
+daily free allowance for one 30-question set -- so do it deliberately:
+
+```bash
+python eval/evaluate.py --questions questions_heldout2.json --label mytest --workers 1 --delay 20
+```
+
+If the allowance runs out partway, the questions it never asked are recorded as
+**not measured** rather than wrong, and this finishes the run later:
+
+```bash
+python eval/evaluate.py --questions questions_heldout2.json --label mytest --resume
+```
+
+### When something is wrong
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| `ModuleNotFoundError` on a first-party import | Running from the wrong directory | Run from the repository root, not from `src/` |
+| Imports fail for `duckdb`, `streamlit`, ... | Virtual environment not active | `source venv/bin/activate`, or `venv\Scripts\activate` on Windows |
+| "The Groq API key was rejected" | Key missing, stale or misspelled | Check `GROQ_API_KEY` in `.env`; `.env.example` has the variable names |
+| "Groq's free-tier limit for today is used up" | 200,000 tokens spent today | It resets tomorrow. Levels 0-2 still work with no key at all |
+| "Groq's per-minute rate limit was hit" | Too many questions too fast | Wait a minute. For benchmarks use `--workers 1 --delay 20` |
+| An answer of 0 or an empty table | A value is spelled differently in the data | This is the `find_values` case -- ask "what values look like X?" |
+| A number that looks far too large | A cumulative column summed across dates | Check whether the schema marks that column as a running total |
+| The app loads but the sidebar shows no datasets | Samples not generated | `python scripts/make_samples.py` |
+| A chart does not appear | The result is a single number | Working as intended -- charts need something to compare |
 
 ---
 

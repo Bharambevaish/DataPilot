@@ -26,9 +26,9 @@ only then answers. Every number it reports comes from a query you can see.
 - [The full project guide](docs/PROJECT_GUIDE.md) -- every file, one question
   traced end to end, the Windows setup, the testing checklist and the honest
   weaknesses
-- [Interview preparation](docs/INTERVIEW_PREP.md) -- 42 questions with answers,
+- [Interview preparation](docs/INTERVIEW_PREP.md) -- 43 questions with answers,
   in easy / medium / hard order, and the five answers that lose marks
-- [**Both as one PDF**](docs/DataPilot-Project-Guide.pdf) -- 41 pages, A4,
+- [**Both as one PDF**](docs/DataPilot-Project-Guide.pdf) -- 47 pages, A4,
   rebuilt with `python scripts/build_pdf.py`
 - [How it works](#how-it-works)
 - [Safety: three layers of defence](#safety-three-layers-of-defence)
@@ -501,8 +501,8 @@ DataPilot/
 ├── docs/
 │   ├── PROJECT_GUIDE.md     the full walkthrough: every file, one question
 │   │                        traced end to end, Windows setup, honest weaknesses
-│   ├── INTERVIEW_PREP.md    42 questions with answers, easy / medium / hard
-│   ├── DataPilot-Project-Guide.pdf   both of the above, printable, 41 pages
+│   ├── INTERVIEW_PREP.md    43 questions with answers, easy / medium / hard
+│   ├── DataPilot-Project-Guide.pdf   both of the above, printable, 47 pages
 │   ├── pdf/                 the cover page and print stylesheet for that PDF
 │   └── interview-notes.md   my own notes on every design decision
 └── scripts/build_pdf.py     rebuilds the PDF from the two markdown documents
