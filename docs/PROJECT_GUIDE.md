@@ -281,7 +281,7 @@ the spelling is different, not that the data is missing* -- which is what
 | `sql_guard.py` | 259 | The safety gate. Parses the SQL with sqlglot and allows it only if the parse tree is a single query; refuses everything else with a sentence a person can read. Also blocks file-reading functions. |
 | `executor.py` | 260 | Runs allowed SQL on a read-only DuckDB connection, adds the row cap, enforces the timeout with a watchdog thread and `connection.interrupt()`, and turns database errors into readable messages. |
 | `tools.py` | 646 | The five tools the model can call -- `list_tables`, `describe_table`, `find_values`, `run_sql`, `make_chart` -- plus the derive-in-SQL guard. Every tool returns text, including failures. |
-| `agent.py` | 708 | The system prompt (ten numbered rules and six worked examples) and the loop itself: call the model, run the tool it asked for, feed the reply back, stop at an answer or at six steps. Also the refusal and clarification detectors, and the rate-limit backoff. |
+| `agent.py` | 708 | The system prompt (fourteen numbered rules and six worked examples) and the loop itself: call the model, run the tool it asked for, feed the reply back, stop at an answer or at six steps. Also the refusal and clarification detectors, and the rate-limit backoff. |
 | `charts.py` | 419 | Decides whether a result is worth charting and which chart suits it, then builds the Plotly figure. A chart is only ever drawn from a real query result. |
 | `logger.py` | 140 | Writes one JSON line per question to `logs/queries.jsonl`: the question, the SQL, how long it took, how many steps. The log stays on the machine that runs the app. |
 
@@ -687,7 +687,7 @@ noise either way, and "76.7%" is better read as "mid-to-high seventies".
 
 **3. It does not notice that one column holds two formats.** Three of the seven
 failures are ZIP codes. The Austin data stores 16,933 rows as ZIP+4
-(`78701-2913`) and 3,142 as a bare ZIP5, in the same column. Grouping on the raw
+(`78701-2913`) and 3,134 as a bare ZIP5 (8 are empty), in the same column. Grouping on the raw
 column splits one real ZIP across up to 255 forms, so "which ZIP has the most
 inspections?" came back as 78759 with 341 instead of 78660 with 1,472. The
 schema description it is shown reports 3,475 distinct values and three
@@ -772,6 +772,6 @@ and believable at the same time.
 |---|---|
 | "How do you stop it deleting my data?" | Three layers: sqlglot parse allows only queries, the connection is physically read-only, and nothing runs longer than 10 seconds or returns more than 1,000 rows. The `WITH ... INSERT` case is the one that shows why parsing beats keyword matching. |
 | "How do you know it is right?" | Two scores per question: did the result table match the gold query, and did the sentence state the right figure. The second matters because a correct table with a wrong sentence is still a wrong answer to the user. |
-| "Why not just fine-tune a model?" | Nothing here needs new model weights. The accuracy came from the schema description, ten prompt rules, and making failures readable. It is also auditable: you can read the rules. |
+| "Why not just fine-tune a model?" | Nothing here needs new model weights. The accuracy came from the schema description, fourteen prompt rules, and making failures readable. It is also auditable: you can read the rules. |
 | "What was the hardest bug?" | Not in the agent -- in the measurement. Three times a reported number was wrong because the harness blamed the agent for its own faults. That is why `rescore.py` exists and why questions lost to the API are reported separately. |
 | "What would you do next?" | Teach it that a partial match is as suspicious as an empty one, and let the schema description flag a column that holds more than one format. Those two account for all seven remaining failures on the unseen set. |
