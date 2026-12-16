@@ -309,7 +309,7 @@ the spelling is different, not that the data is missing* -- which is what
 | `tests/test_app.py` | 251 | 30 checks on the Streamlit app, headless. |
 | `tests/test_schema.py` | 201 | 27 checks on the schema description. |
 | `tests/test_derivation.py` | 267 | 45 checks on the derive-in-SQL guard. |
-| `tests/test_eval_resume.py` | 242 | 35 checks on the evaluation harness itself. |
+| `tests/test_eval_resume.py` | 316 | 46 checks on the evaluation harness itself. |
 
 ### Data
 
@@ -561,16 +561,16 @@ python tests/test_eval_resume.py
 
 On Windows, `python tests\test_safety.py`.
 
-Real output, 13 December 2026:
+Real output, 16 December 2026:
 
 ```
 test_agent.py                62 passed, 0 failed
 test_app.py                  30 passed, 0 failed
 test_derivation.py           45 passed, 0 failed
-test_eval_resume.py          35 passed, 0 failed
+test_eval_resume.py          46 passed, 0 failed
 test_safety.py               30 passed, 0 failed
 test_schema.py               27 passed, 0 failed
-TOTAL: 229 passed, 0 failed
+TOTAL: 240 passed, 0 failed
 ```
 
 | Suite | Checks | What it proves |
@@ -580,7 +580,7 @@ TOTAL: 229 passed, 0 failed
 | `test_app.py` | 30 | The Streamlit app headless: startup loading, demo-mode banner, uploads disabled, the question cap including its off-by-one, log privacy, missing sample files. |
 | `test_schema.py` | 27 | The description the model is shown: types, null counts, value hints, date detection. |
 | `test_derivation.py` | 45 | The derive-in-SQL guard, in both directions -- what it must refuse and what it must leave alone. |
-| `test_eval_resume.py` | 35 | The measurement harness: questions lost to the API are not scored as wrong, `--resume` re-asks only those, and a score over nothing measured reads as `n/a` rather than `0%`. |
+| `test_eval_resume.py` | 46 | The measurement harness: questions lost to the API are not scored as wrong, `--resume` re-asks only those, and a score over nothing measured reads as `n/a` rather than `0%`. |
 
 Add `--live` to `test_agent.py` to also ask the real model five questions. That
 one needs a key.
@@ -639,7 +639,7 @@ tuning set, and why a future unseen claim needs a fifth set.
 | Benchmark | Before the last round of fixes | After |
 |---|---|---|
 | Easy set -- regression check | 100% (30/30) | 100% (30/30) |
-| Hard set, COVID + sales *(tuning set)* | 69.0% (20/29) | 83.3% (25/30) |
+| Hard set, COVID + sales *(tuning set)* | 66.7% (20/30) | 83.3% (25/30) |
 | Held-out CFPB *(tuning set from now on)* | 83.3% (25/30) | 90.0% (27/30) |
 | **Held-out Austin *(unseen)*** | no before -- written after the fixes | **76.7% (23/30)** |
 

@@ -36,7 +36,7 @@ answers to different questions.
 | Benchmark | Before the two fixes | After |
 |---|---|---|
 | Easy set — regression check | 100% (30/30) | **100% (30/30)** |
-| Hard set, COVID + sales *(tuning set)* | 69.0% (20/29) | 83.3% (25/30) |
+| Hard set, COVID + sales *(tuning set)* | 66.7% (20/30) | 83.3% (25/30) |
 | Held-out CFPB *(tuning set from now on)* | 83.3% (25/30) | 90.0% (27/30) |
 | **Held-out Austin *(unseen)*** | **no before — see below** | **76.7% (23/30)** |
 

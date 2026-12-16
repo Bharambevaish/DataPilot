@@ -17,26 +17,51 @@ python eval/evaluate.py --questions questions_hard.json --label hard-baseline --
 
 ## Correction added 2026-11-27 (after the run)
 
-The headline figure originally reported here was **66.7% (20/30)**. That counted one
-question, `mv4`, as a wrong answer when in fact Groq's API refused it and the agent never
-produced an answer at all.
+The headline figure for this run is **66.7% (20/30)**, and all 30 questions were
+measured. Two corrections have been made to this section since it was written; both are
+recorded here rather than quietly applied, because each one was a defect in the
+measurement.
 
-A question the model never saw is not evidence about the model, so it is now excluded from
-the score rather than counted against it. The corrected figure is:
+**Correction 1, later withdrawn.** This section once claimed the figure should be
+**69.0% (20/29)** because one question, `mv4`, had been refused by Groq's API and the
+agent "never produced an answer at all". That was false. `mv4`'s saved row shows **6
+model turns over 57 seconds** and an answer: the agent ran a query, then gave up with
+"I could not work this out within 6 steps". The scorer had matched on the agent's
+wrapper sentence — "I ran the query below and got a result, but could not write the
+summary: ..." — which the agent uses for *both* an API failure and its own step cap.
+Running out of steps is a reasoning failure and belongs in the denominator, so `mv4` is
+counted as wrong again and the figure is 20/30. `eval/evaluate.py` now treats the
+step-cap message as an explicit exception and `tests/test_eval_resume.py` pins it.
 
-| | Originally reported | Corrected |
+This is the only defect found in this project that pushed a score **up**. All the others
+pushed scores down. The upward one is more dangerous: a number that looks too low gets
+investigated, and a number that looks too high gets quoted.
+
+**Correction 2: two questions changed verdict under the current scorer**, in opposite
+directions, so the total is unchanged but its composition is not.
+
+| Category | Originally reported | Current scorer |
 |---|---|---|
-| Overall | 66.7% (20/30) | **69.0% (20/29 measured)** |
-| messy_values | 57.1% (4/7) | **66.7% (4/6)**, 1 not measured |
+| messy_values | 57.1% (4/7) | **71.4% (5/7)** |
+| multi_step | 85.7% (6/7) | **71.4% (5/7)** |
+| **Overall** | **66.7% (20/30)** | **66.7% (20/30)** |
 
-Every other category is unchanged: typo 100% (4/4), multi_step 85.7% (6/7),
-impossible 100% (6/6), **ambiguous 0% (0/6)**. The headline conclusion of this report —
-that the agent never once asks for clarification — is unaffected, because all six
-ambiguous questions were measured.
+- `mv2` ("how many different spellings of South Korea appear?") gained. Its SQL returned
+  4 rows because `ILIKE '%korea%'` also matches North Korea, but the sentence correctly
+  named the three South Korean spellings. The person reading the app got the right
+  answer, so it counts.
+- `ms4` ("how many countries had more than 1000 cases on 1 March and on 21 March?") was
+  lost. The gold figures are **3 and 22**; the agent said **3 and 20**. The old scorer
+  credited an answer when *any* gold figure appeared in it, so a half-right answer passed.
+  The current one requires all of them.
 
-The scorer now reports such questions as `SKIP ... NOT MEASURED` and keeps them out of
-every percentage. See `eval/results_heldout_before.md` for the case that forced this fix,
-where 9 of 30 questions were lost this way.
+typo 100% (4/4), impossible 100% (6/6) and **ambiguous 0% (0/6)** are unchanged. The
+headline conclusion of this report — that the agent never once asks for clarification —
+is untouched, because all six ambiguous questions were measured and all six failed.
+
+Questions the API genuinely refuses are reported as `SKIP ... NOT MEASURED` and kept out
+of every percentage. See `eval/results_heldout_before.md` for the case that forced that
+fix, where 9 of 30 questions were lost that way.
 
 ---
 

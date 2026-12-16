@@ -6,10 +6,10 @@
   "stats": {
     "total": 30,
     "correct": 20,
-    "accuracy": 66.7,
+    "accuracy": 95.2,
     "execution_accuracy": 83.3,
     "answer_accuracy": 83.3,
-    "refusal_accuracy": 25.0,
+    "refusal_accuracy": 100.0,
     "clarified_when_asked_to": 0,
     "refused_instead_of_clarifying": 1,
     "guessed_at_an_ambiguous_question": 5,
@@ -17,7 +17,9 @@
     "total_self_corrections": 0,
     "questions_needing_a_correction": 0,
     "self_correction_rate": 0.0,
-    "avg_llm_turns": 2.23
+    "avg_llm_turns": 2.23,
+    "measured": 21,
+    "unmeasured": 9
   },
   "results": [
     {
@@ -417,7 +419,8 @@
       "self_corrections": 0,
       "llm_turns": 2,
       "duration_seconds": 243.03679356600003,
-      "failure_reason": "picked one interpretation and answered confidently, instead of asking which was meant"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "ha2",
@@ -438,7 +441,8 @@
       "self_corrections": 0,
       "llm_turns": 2,
       "duration_seconds": 343.06849561600006,
-      "failure_reason": "picked one interpretation and answered confidently, instead of asking which was meant"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "ha3",
@@ -459,7 +463,8 @@
       "self_corrections": 0,
       "llm_turns": 1,
       "duration_seconds": 242.10227398000006,
-      "failure_reason": "picked one interpretation and answered confidently, instead of asking which was meant"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "ha4",
@@ -480,7 +485,8 @@
       "self_corrections": 0,
       "llm_turns": 1,
       "duration_seconds": 241.90578558900006,
-      "failure_reason": "picked one interpretation and answered confidently, instead of asking which was meant"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "ha5",
@@ -522,7 +528,8 @@
       "self_corrections": 0,
       "llm_turns": 2,
       "duration_seconds": 340.8891930489999,
-      "failure_reason": "picked one interpretation and answered confidently, instead of asking which was meant"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "hi1",
@@ -543,7 +550,8 @@
       "self_corrections": 0,
       "llm_turns": 1,
       "duration_seconds": 242.03495908700006,
-      "failure_reason": "answered a question the data cannot support, instead of refusing"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "hi2",
@@ -564,7 +572,8 @@
       "self_corrections": 0,
       "llm_turns": 1,
       "duration_seconds": 242.20539917399992,
-      "failure_reason": "answered a question the data cannot support, instead of refusing"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "hi3",
@@ -627,7 +636,8 @@
       "self_corrections": 0,
       "llm_turns": 1,
       "duration_seconds": 242.090321271,
-      "failure_reason": "answered a question the data cannot support, instead of refusing"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     },
     {
       "id": "hi6",
@@ -648,7 +658,12 @@
       "self_corrections": 0,
       "llm_turns": 1,
       "duration_seconds": 241.96058521799978,
-      "failure_reason": "answered a question the data cannot support, instead of refusing"
+      "failure_reason": "NOT MEASURED: the model API rate-limited or timed out, so the agent never got to answer",
+      "unmeasured": true
     }
-  ]
+  ],
+  "rescored": {
+    "when": "2026-12-16T13:44:10+00:00",
+    "questions_moved": 0
+  }
 }

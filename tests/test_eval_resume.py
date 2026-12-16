@@ -224,6 +224,78 @@ def test_nothing_measured_is_not_zero_percent() -> None:
           rebuilt["accuracy"] == 100.0, str(rebuilt["accuracy"]))
 
 
+def test_running_out_of_steps_is_a_failure_not_a_lost_question() -> None:
+    """
+    The agent wraps BOTH an API failure and its own step cap in the same
+    sentence ("could not write the summary: ..."). Treating the step cap as an
+    API loss drops a real reasoning failure out of the denominator and raises
+    the score -- the dangerous direction. One run really was reported as 20/29
+    instead of 20/30 for exactly this reason.
+    """
+    print("\n-- running out of steps is the agent's failure, not the API's --")
+
+    api = ("I ran the query below and got a result, but could not write the "
+           "summary: Groq's per-minute rate limit was hit. Wait about a minute "
+           "and ask again. The SQL and the result table are shown underneath.")
+    steps = ("I ran the query below and got a result, but could not write the "
+             "summary: I could not work this out within 6 steps. Try asking in "
+             "a simpler way, or splitting it into two questions. The SQL and "
+             "the result table are shown underneath.")
+
+    check("a rate limit is still infrastructure", E.hit_infrastructure_limit(api))
+    check("the day limit is still infrastructure",
+          E.hit_infrastructure_limit(
+              "Groq's free-tier limit for today is used up (200,000 tokens per day)."))
+    check("a timeout is still infrastructure",
+          E.hit_infrastructure_limit("the request timed out"))
+    check("running out of steps is NOT infrastructure",
+          not E.hit_infrastructure_limit(steps), steps[:60])
+    check("the bare step-cap message is NOT infrastructure",
+          not E.hit_infrastructure_limit(
+              "I could not work this out within 6 steps."))
+    check("an ordinary answer is not infrastructure",
+          not E.hit_infrastructure_limit("The South region fell the most."))
+
+
+def test_rescore_recovers_api_losses_from_older_runs() -> None:
+    """
+    Runs saved before the harness had an `unmeasured` field record an API
+    failure only in the answer text. Re-scoring one must not count that as a
+    wrong answer -- and must not then stamp "0 unmeasured" on the file, which
+    would make a run that lost a third of its questions look complete.
+    """
+    print("\n-- re-scoring an older run recovers its API losses --")
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eval"))
+    from rescore import recompute_stats                      # noqa: PLC0415
+
+    rows = [
+        {"id": "a1", "correct": True, "expected_refusal": False,
+         "execution_match": True, "answer_match": True,
+         "expected_behaviour": "answer", "agent_answer": "The answer is 42."},
+        {"id": "a2", "correct": False, "expected_refusal": False,
+         "execution_match": False, "answer_match": False,
+         "expected_behaviour": "answer",
+         "agent_answer": "Groq's rate limit was hit. Wait a few seconds and ask again."},
+    ]
+    # What rescore.rescore() does to a row before scoring it.
+    for row in rows:
+        if "unmeasured" not in row and E.hit_infrastructure_limit(
+                row.get("agent_answer", "")):
+            row["unmeasured"] = True
+
+    check("the lost row is recovered as unmeasured", rows[1]["unmeasured"] is True)
+    check("the answered row is left alone", "unmeasured" not in rows[0]
+          or rows[0]["unmeasured"] is False)
+
+    stats = recompute_stats(rows, {})
+    check("it is not counted as wrong", stats["unmeasured"] == 1, str(stats))
+    check("accuracy is over the one measured question", stats["accuracy"] == 100.0,
+          str(stats["accuracy"]))
+    check("and the file cannot claim it was complete", stats["measured"] == 1,
+          str(stats["measured"]))
+
+
 def main() -> int:
     print("=" * 74)
     print("DataPilot evaluation-harness tests")
@@ -232,6 +304,8 @@ def main() -> int:
     test_resume_retries_only_what_was_lost()
     test_rescore_rebuilds_stats_faithfully()
     test_nothing_measured_is_not_zero_percent()
+    test_running_out_of_steps_is_a_failure_not_a_lost_question()
+    test_rescore_recovers_api_losses_from_older_runs()
     print("\n" + "=" * 74)
     print(f"{PASSED} passed, {FAILED} failed")
     print("=" * 74)

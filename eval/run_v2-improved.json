@@ -14,7 +14,12 @@
     "total_self_corrections": 0,
     "questions_needing_a_correction": 0,
     "self_correction_rate": 0.0,
-    "avg_llm_turns": 2.03
+    "avg_llm_turns": 2.03,
+    "measured": 30,
+    "unmeasured": 0,
+    "clarified_when_asked_to": 0,
+    "refused_instead_of_clarifying": 0,
+    "guessed_at_an_ambiguous_question": 0
   },
   "results": [
     {
@@ -587,5 +592,9 @@
       "duration_seconds": 3.769976684000085,
       "failure_reason": ""
     }
-  ]
+  ],
+  "rescored": {
+    "when": "2026-12-16T13:44:12+00:00",
+    "questions_moved": 0
+  }
 }

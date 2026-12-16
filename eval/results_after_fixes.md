@@ -16,13 +16,13 @@ a real error made during this work and is described at the end.
 | Benchmark | Before | After |
 |---|---|---|
 | Easy set (30 q) — regression check | 100% (30/30) | **100% (30/30)** |
-| Hard set, COVID + sales (30 q) | 69.0% (20/29) | **83.3% (25/30)** |
+| Hard set, COVID + sales (30 q) | 66.7% (20/30) | **83.3% (25/30)** |
 | **Held-out set, CFPB (30 q)** | **83.3% (25/30)** | **90.0% (27/30)** |
 
 The **held-out figure is the only one that means "unseen data"**. Its questions and
 their failures were never used to choose or tune any fix. The hard set is *not*
 unseen: its failures are what the fixes were built from, so its larger jump
-(+14.3 points vs +6.7) is the expected result of having been studied, and should
+(+16.6 points vs +6.7) is the expected result of having been studied, and should
 not be quoted as generalisation.
 
 **90.0% on unseen data** sits inside the 85–90% target. That is a true statement
@@ -45,12 +45,12 @@ and still an oversold one, for three reasons given under "What not to claim".
 
 | Category | Before | After | |
 |---|---|---|---|
-| messy_values | 5/6 *(mv4 not measured)* | 6/7 | +1 |
+| messy_values | 5/7 | 6/7 | +1 |
 | typo | 4/4 | 4/4 | — |
 | **multi_step** | **5/7** | **4/7** | **−1** |
 | **ambiguous** | **0/6** | **5/6** | **+5** |
 | impossible | 6/6 | 6/6 | — |
-| **Overall** | **20/29** | **25/30** | — |
+| **Overall** | **20/30** | **25/30** | — |
 
 ### Easy set — regression check
 
@@ -63,11 +63,34 @@ did **not** leak into questions that are perfectly clear.
 
 | Run | Not measured | Why |
 |---|---|---|
-| hard-baseline (before) | **1** — `mv4` | Groq daily token cap reached mid-run |
-| heldout-before2, heldout-after, hard-after, easy-after | 0 | — |
+| hard-baseline, heldout-before2, heldout-after, hard-after, easy-after | 0 | — |
 
-Two earlier runs were discarded entirely rather than reported: the first held-out
-baseline lost **9 of 30** questions this way, and its 66.7% was an artefact.
+**Correction, made later.** This table once listed `mv4` in the hard baseline as
+lost to the daily token cap, which is why the row above once read 20/29 (69.0%)
+instead of 20/30 (66.7%). That was wrong, and it was my harness that was wrong,
+not a judgement call: the agent wraps *both* an API failure and *its own step
+cap* in the same sentence -- "I ran the query below and got a result, but could
+not write the summary: ..." -- and the scorer matched on the wrapper. `mv4`'s
+saved row shows 6 model turns over 57 seconds with no API error: the agent
+simply gave up after six steps on "How many deaths were reported for Iran on 10
+March 2020?". That is a reasoning failure, and it is the thing this benchmark
+exists to count.
+
+It is worth being clear about the direction of this mistake. Every other
+scoring defect found in this project pushed a score **down** by counting
+infrastructure failures as wrong answers. This one pushed a score **up**, by
+counting a reasoning failure as an infrastructure failure, which is worse: a
+number that is too low gets investigated, and a number that is too high gets
+quoted. `eval/evaluate.py` now treats the step-cap message as an explicit
+exception, and `tests/test_eval_resume.py` pins both directions.
+
+Two earlier runs were discarded rather than reported: the first held-out
+baseline lost **9 of 30** questions to the API, and its 66.7% was an artefact.
+Re-scored with the current scorer it reads **20/21 measured (95.2%)**, which is
+not a better result but a clearer one -- the 9 the API took were almost exactly
+the ambiguous and impossible questions, the ones the agent was worst at, so what
+survived was the easy remainder. A run that loses its hardest third is not a
+measurement at either number, which is why it was re-run rather than re-scored.
 
 ## The gain has a mechanism, not just a number
 

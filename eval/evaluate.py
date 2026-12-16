@@ -332,10 +332,23 @@ INFRASTRUCTURE_MARKS = (
     "limit for today is used up",
 )
 
+# ... but "could not write the summary" is the agent's wrapper for ANY reason
+# the final turn failed, and one of those reasons is running out of steps. That
+# is the agent giving up on its own, with a working API -- a reasoning failure,
+# and the thing this benchmark exists to count. Excluding it would quietly
+# raise the score, which is the more dangerous direction of the same mistake
+# the marks above exist to prevent. The step-cap message is therefore an
+# explicit exception, checked first.
+REASONING_FAILURE_MARKS = (
+    "could not work this out within",
+)
+
 
 def hit_infrastructure_limit(answer: str) -> bool:
     """True when the run failed for reasons outside the agent's reasoning."""
     lowered = (answer or "").lower()
+    if any(mark in lowered for mark in REASONING_FAILURE_MARKS):
+        return False
     return any(mark in lowered for mark in INFRASTRUCTURE_MARKS)
 
 

@@ -146,7 +146,7 @@ python tests/test_derivation.py
 python tests/test_eval_resume.py
 ```
 
-All six need **no API key** and run in a few seconds (229 checks, and they pass
+All six need **no API key** and run in a few seconds (240 checks, and they pass
 on both Python 3.12 and 3.13):
 
 | Suite | Checks | What it covers |
@@ -156,7 +156,7 @@ on both Python 3.12 and 3.13):
 | `test_app.py` | 30 | the Streamlit UI headless: startup data loading, demo-mode banner, uploads disabled, the question cap (including off-by-one), log privacy, missing sample files |
 | `test_schema.py` | 27 | the description the model is shown: types, null counts, value hints, date detection |
 | `test_derivation.py` | 45 | the derive-in-SQL guard, in both directions -- what it must refuse and what it must leave alone |
-| `test_eval_resume.py` | 35 | the evaluation harness: API losses are not scored as wrong, `--resume` re-asks only those, and a score over nothing measured reads as `n/a` |
+| `test_eval_resume.py` | 46 | the evaluation harness: API losses are not scored as wrong, the agent's own step cap still is, `--resume` re-asks only what was lost, and a score over nothing measured reads as `n/a` |
 
 Add `--live` to `test_agent.py` to also ask the real model five questions,
 including one needing a JOIN and one the data cannot answer.
@@ -300,13 +300,35 @@ timeout are shown working on real data.
 
 ## Evaluation results
 
-"It worked when I tried it" is not evidence, so there is a benchmark:
-**30 questions with hand-written gold SQL** (`eval/questions.json`) -- 10 easy,
-10 medium, 7 hard (JOINs, percentage change, multi-step) and 3 that the data
-**cannot** answer.
+"It worked when I tried it" is not evidence, so there are four benchmarks:
+**120 questions with hand-written gold SQL**, each one run against the data and
+its result recorded before the agent ever saw the question.
+
+The first set (`eval/questions.json`) is 30 questions on the synthetic sales
+data -- 10 easy, 10 medium, 7 hard (JOINs, percentage change, multi-step) and 3
+that the data **cannot** answer:
 
 ```bash
 python eval/evaluate.py --label myrun
+```
+
+The other three are on real downloaded data and are run one question at a time
+with a delay, because the free API tier is rate-limited:
+
+```bash
+python eval/evaluate.py --questions questions_hard.json --label hard --workers 1 --delay 20
+```
+
+```bash
+python eval/evaluate.py --questions questions_heldout2.json --label unseen --workers 1 --delay 20
+```
+
+If the daily token allowance runs out mid-run, the questions it never asked are
+recorded as **not measured** rather than wrong, and `--resume` re-asks only
+those and merges both halves back into one run:
+
+```bash
+python eval/evaluate.py --questions questions_heldout2.json --label unseen --resume
 ```
 
 ### Why results are compared, not SQL text
@@ -327,60 +349,103 @@ all four regions and says "South" in the sentence. Strict execution accuracy
 calls that a miss; the person reading the app got the right answer. Reporting
 only the flattering number would be dishonest.
 
-### Before and after
+### Four sets, and which number means what
 
-| | v1 baseline | v2 improved |
+Not every benchmark answers the same question, so each one is labelled by the
+role it plays. This matters more than any single score.
+
+| Set | Data | What it is for |
 |---|---|---|
-| **Overall accuracy** | **96.7%** (29/30) | **100%** (30/30) |
-| Easy (10) | 100% | 100% |
-| Medium (10) | 100% | 100% |
-| Hard (7) | 85.7% | **100%** |
-| Unanswerable refused (3) | 100% | 100% |
-| Execution accuracy (strict) | 96.3% | 92.6% |
-| Answer accuracy | 88.9% | **100%** |
-| Average time per question | 22.4s | 24.1s |
+| `questions.json` (30 q) | synthetic sales | **Regression floor.** Tuned against freely; it exists only to catch breakage. |
+| `questions_hard.json` (30 q) | real JHU COVID + sales | **Tuning set.** Its failures are what the fixes were built from. |
+| `questions_heldout.json` (30 q) | real CFPB complaints | Was held out; its failures have now been read, so it is **a tuning set from now on**. |
+| `questions_heldout2.json` (30 q) | real Austin food inspections | **The unseen set.** Written after the fixes were frozen, run once, failures not acted on. |
 
-The full write-up, including what each failure was and what was changed, is in
-**[eval/results.md](eval/results.md)**.
+Once a set's failures have been read and diagnosed, it stops being unseen.
+That is why there are four, and why a future unseen claim needs a fifth.
 
-### A harder set, on real data
+### The final numbers
 
-100% means the benchmark stopped being useful, so there is a second, nastier
-set of 30 questions (`eval/questions_hard.json`) run mostly against the real
-JHU COVID data described above — misspelled questions, under-specified
-questions, multi-step comparisons, and questions the data cannot answer.
-
-```bash
-python eval/evaluate.py --questions questions_hard.json --label hard --workers 1 --delay 20
-```
-
-| Category | Easy set | Hard set |
+| Benchmark | Before the fixes | After |
 |---|---|---|
-| **Overall** | 100% (30/30) | **66.7% (20/30)** |
-| Misspelled questions | – | 100% (4/4) |
-| Refuse when a column is missing | 100% (3/3) | 100% (6/6) |
-| Multi-step comparisons | 100% | 85.7% (6/7) |
-| Messy real values | – | 57.1% (4/7) |
-| **Ambiguous questions** | – | **0% (0/6)** |
+| Easy set -- regression floor | 100% (30/30) | **100% (30/30)** |
+| Hard set, COVID + sales *(tuning)* | 66.7% (20/30) | **83.3% (25/30)** |
+| Held-out CFPB *(tuning from now on)* | 83.3% (25/30) | **90.0% (27/30)** |
+| **Held-out Austin *(unseen)*** | no before -- written after the fixes | **76.7% (23/30)** |
 
-The headline finding is the contrast in the last two rows. When a column is
-**missing**, the agent refuses cleanly every single time. When the question is
-**unclear**, it never once asks what was meant — it picks a reading and
-answers confidently. Asked "how many cases were there in total?" it summed a
-cumulative column across 60 days and reported 4,855,987 with no caveat.
+**120 questions attempted, 120 measured** in the before/after round, and 60
+attempted and 60 measured in the round after it. Nothing is counted as wrong
+for an infrastructure reason, and nothing is quietly dropped.
 
-That is a design gap, not a weak model: the prompt has a rule for "the data
-cannot answer this" and no rule for "I do not know what you are asking".
-Written up in full, with every failure and two weaknesses it exposed in the
-scorer itself, in **[eval/results_hard.md](eval/results_hard.md)**. The agent
-has deliberately **not** been changed to fix any of it — that is the next
-experiment.
+The unseen set, by category, beside the CFPB before/after:
 
-The headline finding is worth repeating: the single v1 failure turned out to be
-**a bug in the measurement, not in the agent**. The model wrote "Cotton T‑Shirt"
-with a Unicode non-breaking hyphen; the gold answer used an ASCII one, so a
-correct answer was scored wrong. When a metric says your system failed, check
-the metric too.
+| Category | Austin *(unseen)* | CFPB (before -> after) |
+|---|---|---|
+| messy_values | 4/7 (57.1%) | 7/7 -> 7/7 |
+| typo | 2/4 (50.0%) | 4/4 -> 4/4 |
+| multi_step | 5/7 (71.4%) | 7/7 -> 7/7 |
+| **ambiguous** | **6/6 (100%)** | 1/6 -> **4/6** |
+| **impossible** | **6/6 (100%)** | 6/6 -> 5/6 |
+| **Overall** | **23/30 (76.7%)** | 25/30 -> **27/30** |
+
+The ambiguous row is the change worth pointing at. The hard-set baseline once
+read **0% (0/6)**: asked an unclear question, the agent picked a reading and
+answered confidently -- it summed a *cumulative* COVID column across 60 days and
+reported 4,855,987 with no caveat. The prompt had a rule for "the data cannot
+answer this" and no rule for "I do not know what you are asking." Adding one
+took that row to 6/6 on data the agent had never seen, with no question guessed
+at and none over-refused.
+
+Two later fixes addressed refusing a missing measure instead of substituting a
+different one, and deriving every calculation in SQL rather than pasting a
+figure from an earlier step. Those were measured on the Austin and easy sets
+only; the hard and CFPB figures above predate them.
+
+### What these numbers do not support
+
+Being able to say this is worth more than the scores are.
+
+1. **76.7% is not a drop from 90.0%.** Different dataset, different questions,
+   no shared baseline. The Austin data has spelling variants and a column
+   published in two formats at once; the CFPB data has neither, and that is
+   exactly where all seven Austin failures land.
+2. **One run is one run.** A question has flipped between runs with the
+   identical agent at temperature 0, because the provider is not
+   deterministic. 23/30 carries roughly +/-2 questions of noise, so the
+   defensible claim is "mid-to-high seventies", not "76.7".
+3. **A perfect category of 6 is encouraging, not proof.** 6/6 rules out the old
+   failure mode recurring *often*; it does not establish that it has gone.
+4. **100% on the easy set is a floor, not an achievement.** That set has been
+   tuned against freely and only ever proves that nothing broke.
+
+Three measurement attempts were destroyed before the cause was found, and the
+first two returned *plausible but wrong* numbers rather than visible errors:
+two baselines read 66.7% purely because the scorer counted API refusals as
+wrong answers. A benchmark that counts infrastructure failures as reasoning
+failures reports a number that is wrong and believable at the same time. The
+same lesson appeared in the very first run -- the single v1 failure was **a bug
+in the measurement, not in the agent**. The model wrote "Cotton T-Shirt" with a
+Unicode non-breaking hyphen; the gold answer used an ASCII one, so a correct
+answer was scored wrong. When a metric says your system failed, check the
+metric too.
+
+One of these went the other way, and it is the one worth remembering. The
+hard-set baseline was reported for a while as **69.0% (20/29)**, because the
+scorer had excluded a question as an API loss. It was not one: the agent had
+used all six of its steps over 57 seconds and given up. The agent wraps *both*
+an API failure and its own step cap in the same sentence, and the scorer matched
+on the wrapper. So a reasoning failure was being counted as an infrastructure
+failure, which quietly **raised** the score -- and a number that looks too high
+gets quoted, while one that looks too low gets investigated. The figure is
+66.7% (20/30), and the step-cap message is now an explicit exception with tests
+on both sides of it.
+
+Full write-ups, with every remaining failure and its cause:
+**[eval/results.md](eval/results.md)** (first set),
+**[eval/results_hard.md](eval/results_hard.md)** (the honest baseline),
+**[eval/results_after_fixes.md](eval/results_after_fixes.md)** (before and
+after on one scorer) and
+**[eval/results_heldout2.md](eval/results_heldout2.md)** (the unseen result).
 
 ![Query logs](docs/screenshots/05-query-logs.png)
 
@@ -398,26 +463,40 @@ DataPilot/
 │   ├── schema.py            the text description of the data that the LLM reads
 │   ├── sql_guard.py         safety layer 1: parse the SQL, allow only SELECT
 │   ├── executor.py          safety layers 2 and 3: read-only DuckDB, limits, timeout
-│   ├── tools.py             the four tools the agent may call, with JSON schemas
+│   ├── tools.py             the five tools the agent may call, with JSON schemas
 │   ├── agent.py             the agent loop and the system prompt
 │   ├── charts.py            picks a chart type from the shape of the result
 │   └── logger.py            one JSON line per question, for the logs tab
 ├── scripts/
-│   ├── make_samples.py      generates the two sample datasets (fixed seed)
-│   ├── fetch_covid_sample.py rebuilds the real dataset from its published source
+│   ├── make_samples.py      generates the two synthetic datasets (fixed seed)
+│   ├── fetch_covid_sample.py    rebuilds the COVID dataset from its source
+│   ├── fetch_austin_inspections.py  rebuilds the Austin dataset from its source
 │   └── ask.py               ask a question from the command line
 ├── eval/
-│   ├── questions.json       30 questions with gold SQL (the easier set)
-│   ├── questions_hard.json  30 harder questions: messy values, typos,
-│   │                        ambiguity, and questions that should be refused
-│   ├── evaluate.py          execution accuracy + answer accuracy
-│   ├── results.md           the full evaluation write-up
-│   └── results_hard.md      the harder set: the honest, unflattering numbers
+│   ├── questions.json           30 questions with gold SQL (the easier set)
+│   ├── questions_hard.json      30 harder questions on real COVID data
+│   ├── questions_heldout.json   30 CFPB questions (was held out, now tuning)
+│   ├── questions_heldout2.json  30 Austin questions (the unseen set)
+│   ├── evaluate.py          execution accuracy + answer accuracy, with --resume
+│   ├── rescore.py           re-score saved runs with the current scorer
+│   ├── breakdown.py         by-category table + every failure with its reason
+│   ├── compare_runs.py      diff two runs question by question
+│   ├── run_*.json           the raw scores of every run, kept for re-scoring
+│   ├── results.md           the first set, written up in full
+│   ├── results_hard.md      the honest, unflattering baseline on real data
+│   ├── results_after_fixes.md   before and after, both on one scorer
+│   ├── results_heldout_before.md    the held-out baseline
+│   └── results_heldout2.md  the unseen result, with every weakness stated
 ├── tests/
 │   ├── test_safety.py       30 checks on the safety layers
-│   ├── test_agent.py        31 checks on the agent loop, using a scripted fake model
-│   └── test_app.py          30 checks on the UI, headless, no API key needed
+│   ├── test_agent.py        62 checks on the agent loop, using a scripted fake model
+│   ├── test_app.py          30 checks on the UI, headless, no API key needed
+│   ├── test_schema.py       27 checks on the description the model is shown
+│   ├── test_derivation.py   45 checks on the derive-in-SQL guard, both directions
+│   └── test_eval_resume.py  46 checks on the harness: losses are not scored wrong
 └── docs/
+    ├── PROJECT_GUIDE.md     the full walkthrough: every file, one question
+    │                        traced end to end, Windows setup, honest weaknesses
     └── interview-notes.md   my own notes on every design decision
 ```
 
@@ -435,10 +514,13 @@ evaluation store expected answers.
   questions need a JOIN. 32 customers have never ordered, which makes
   `LEFT JOIN` questions meaningful.
 
-### The real dataset
+### The real datasets
 
 The two samples above are synthetic, which makes them tidy in ways real data
-never is. So the repository also ships one genuinely messy **real** dataset:
+never is. So the repository also ships three genuinely messy **real** datasets,
+each downloaded from its official source and committed unchanged. Each one is
+messy in a *different* way, which is the point: a fix that works on one kind of
+mess is not proof it works on another.
 
 - **`covid_daily_reports.csv`** -- 9,797 rows of published data from the
   [Johns Hopkins CSSE COVID-19 repository](https://github.com/CSSEGISandData/COVID-19),
@@ -460,17 +542,56 @@ never is. So the repository also ships one genuinely messy **real** dataset:
   [eval/results_hard.md](eval/results_hard.md) for how the agent copes --
   considerably less well than on the synthetic data.
 
+- **`consumer_complaints.csv`** -- 28,156 complaints published by the US
+  [Consumer Financial Protection Bureau](https://www.consumerfinance.gov/data-research/consumer-complaints/),
+  received between 2015-01-01 and 2015-03-19, across 1,534 companies.
+
+  | Problem | Scale |
+  |---|---|
+  | Empty optional fields | no sub-product on 37.6% of rows, no dispute flag on 78.7% |
+  | Deliberately redacted values | ZIP codes published as `207XX`, so they cannot be grouped or joined |
+  | Column names with spaces and punctuation | `Timely response?`, `Sub-issue` -- every reference has to be quoted |
+
+  This is `eval/questions_heldout.json`. It was the held-out set; now that its
+  failures have been read it is a tuning set, and
+  [eval/results_after_fixes.md](eval/results_after_fixes.md) has the before and
+  after.
+
+- **`austin_food_inspections.csv`** -- 20,075 restaurant inspections published
+  by [Austin Public Health](https://data.austintexas.gov/), 2023-12-02 to
+  2026-11-10, covering 6,443 establishments.
+  `python scripts/fetch_austin_inspections.py` rebuilds it from source.
+
+  | Problem | Scale |
+  |---|---|
+  | One column published in two formats at once | 16,933 rows carry ZIP+4 (`78701-3233`) and 3,134 a bare ZIP5; the single ZIP 78701 appears under **255** different values |
+  | The same business spelled many ways | 67 distinct names contain "Starbuck", including `Starbuck's`, which `LIKE '%Starbucks%'` silently misses |
+  | Rows are not things | 20,075 inspections but only 6,443 establishments and 5,924 distinct names, so counting rows and counting places are different questions |
+
+  This is `eval/questions_heldout2.json`, **the unseen set**: written after the
+  fixes were frozen and run once. See
+  [eval/results_heldout2.md](eval/results_heldout2.md).
+
 ---
 
 ## Limitations
 
 Worth being straight about these.
 
-- **Accuracy depends on the model.** 100% is on *these* 30 questions against
-  *this* synthetic data with `openai/gpt-oss-120b`. It is enough to catch
-  regressions, not a general accuracy claim.
-- **Real data is messier.** Inconsistent category spellings, nulls everywhere
-  and five date formats in one column are harder than anything here.
+- **Accuracy depends on the model, the data and the question.** The honest
+  number is **76.7% on unseen real data**, not the 100% on the synthetic set.
+  All of it is with `openai/gpt-oss-120b`; another model would need measuring
+  again.
+- **Messy real values are the weak spot, and that is measured, not guessed.**
+  Every remaining failure on the unseen set is the same kind: the agent reaches
+  for the first pattern that returns rows rather than the one that is right.
+  `ILIKE '%Starbucks%'` silently misses the 20 rows spelled `Starbuck's`, and a
+  ZIP column published as both `78701` and `78701-3233` is never normalised, so
+  a believable answer gets computed over a fraction of the data.
+- **The derive-in-SQL guard raises the cost of hardcoding a figure; it does not
+  make it impossible.** It only catches numbers with four or more significant
+  digits, so a three-digit figure pasted from an earlier step still gets
+  through.
 - **No follow-up questions.** Each question starts a fresh conversation, so
   "and what about the North?" will not work. That is a deliberate trade-off:
   no cross-question contamination, but no memory either.

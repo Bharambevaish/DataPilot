@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from evaluate import answer_states_gold                 # noqa: E402
+from evaluate import answer_states_gold, hit_infrastructure_limit  # noqa: E402
 from src.data_loader import load_sample_dataset         # noqa: E402
 from src.executor import Executor                       # noqa: E402
 
@@ -98,6 +98,26 @@ def recompute_stats(results: list[dict], old: dict) -> dict:
     return stats
 
 
+def _reason_for(row: dict, correct: bool) -> str | None:
+    """
+    The one-line reason, rebuilt to match a re-scored verdict.
+
+    Mirrors the tail of evaluate.evaluate_one. It cannot say "no result table
+    was produced", because the run files do not store the table -- only its row
+    count -- so that case falls through to the row-count comparison.
+    """
+    gold_rows, agent_rows = row.get("gold_rows"), row.get("agent_rows")
+    if not correct:
+        if agent_rows != gold_rows:
+            return (f"wrong values and wrong shape "
+                    f"(gold {gold_rows} rows, agent {agent_rows})")
+        return "same shape, different numbers"
+    if not row.get("execution_match"):
+        return (f"answer correct, table shaped differently from gold "
+                f"(gold {gold_rows} rows, agent {agent_rows})")
+    return None
+
+
 def rescore(run_path: Path, questions: dict[str, dict], write: bool = False) -> None:
     run = json.loads(run_path.read_text(encoding="utf-8"))
     results = run["results"]
@@ -108,12 +128,30 @@ def rescore(run_path: Path, questions: dict[str, dict], write: bool = False) -> 
 
     changed: list[str] = []
     unknown: list[str] = []
-    old_correct = sum(1 for r in results if r["correct"])
+    old_correct = sum(1 for r in results
+                      if r["correct"] and not r.get("unmeasured"))
     new_correct = 0
 
     try:
         for r in results:
+            # Runs saved before the harness had an `unmeasured` flag record an
+            # API failure only in the answer text, so a re-score of those files
+            # would otherwise count 'Groq's rate limit was hit' as a wrong
+            # answer -- and then stamp "30 measured, 0 unmeasured" on top,
+            # making a run that lost a third of its questions look complete.
+            # Recover the flag from the text the agent actually wrote.
+            if "unmeasured" not in r and hit_infrastructure_limit(r.get("agent_answer", "")):
+                r["unmeasured"] = True
+                r["failure_reason"] = (
+                    "NOT MEASURED: the model API rate-limited or timed out, so the "
+                    "agent never got to answer")
+
             question = questions.get(r["id"])
+            if r.get("unmeasured"):
+                # Not a score at all. It is carried as-is and left out of both
+                # the numerator and the denominator.
+                r["correct"] = False
+                continue
             if question is None:
                 # Its question set is not in QUESTION_FILES, so this row was
                 # NOT re-scored and its old verdict was kept. Silence here
@@ -136,6 +174,11 @@ def rescore(run_path: Path, questions: dict[str, dict], write: bool = False) -> 
                 changed.append(
                     f"    {r['id']:5} answer_match {r.get('answer_match')} -> {now_answer}"
                     f"   correct {r['correct']} -> {now_correct}")
+                # The stored reason was written for the OLD verdict, so a row
+                # that has just flipped would otherwise keep a sentence that
+                # contradicts its own score -- a failure captioned "answer
+                # correct". Rewrite it the way evaluate.py would.
+                r["failure_reason"] = _reason_for(r, now_correct)
             r["answer_match"] = now_answer
             r["correct"] = now_correct
     finally:

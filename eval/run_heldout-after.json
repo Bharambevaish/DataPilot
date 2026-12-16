@@ -682,5 +682,9 @@
       "failure_reason": "",
       "unmeasured": false
     }
-  ]
+  ],
+  "rescored": {
+    "when": "2026-12-16T13:44:10+00:00",
+    "questions_moved": 0
+  }
 }
