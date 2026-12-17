@@ -8,7 +8,9 @@ the agent's job simple and stops it asking for charts that make no sense.
 The rules below are not personal taste, they follow standard data-visualisation
 practice:
 
-  * One number is not a chart. A single value is shown as a number.
+  * One row is not a chart. A single value is shown as a number, and a
+    one-row result of any width draws exactly one bar, which compares
+    nothing -- the result table says it better.
   * Something over time is a line chart.
   * Comparing sizes across categories is a bar chart, in one colour. The bar
     length already shows the size, so giving each bar its own colour adds
@@ -145,9 +147,17 @@ def suggest_chart(frame: pd.DataFrame) -> ChartSpec:
     n_rows, n_cols = frame.shape
     time_columns, number_columns, label_columns = _classify(frame)
 
-    # One value: the answer is a number, not a picture.
-    if n_rows == 1 and n_cols == 1:
-        return ChartSpec("none", reason="The answer is a single number, so no chart is needed.")
+    # One row means one bar, one point, one slice -- there is nothing to
+    # compare it against, so the result table already says everything the
+    # picture would, and says it more precisely.
+    if n_rows == 1:
+        if n_cols == 1:
+            return ChartSpec("none", reason="The answer is a single number, so no chart is needed.")
+        return ChartSpec(
+            "none",
+            reason=("There is only one row, so there is nothing to compare -- "
+                    "the table shows it more clearly than a chart would."),
+        )
 
     if not number_columns:
         return ChartSpec("none", reason="There is nothing numeric to measure, so no chart is drawn.")
@@ -183,9 +193,10 @@ def suggest_chart(frame: pd.DataFrame) -> ChartSpec:
                 reason=(f"There are {n_categories} categories, so the bars run "
                         "horizontally to keep the labels readable."),
             )
+        word = "category" if n_categories == 1 else "categories"
         return ChartSpec(
             "bar", x=category, y=measure, series=series_column,
-            reason=f"Comparing '{measure}' across {n_categories} categories, so a bar chart.",
+            reason=f"Comparing '{measure}' across {n_categories} {word}, so a bar chart.",
         )
 
     # Two numbers and nothing else -> scatter.

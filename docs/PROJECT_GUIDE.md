@@ -595,16 +595,17 @@ python tests/test_eval_resume.py
 
 On Windows, `python tests\test_safety.py`.
 
-Real output, 16 December 2026:
+Real output, 17 December 2026:
 
 ```
 test_agent.py                62 passed, 0 failed
 test_app.py                  30 passed, 0 failed
+test_charts.py               16 passed, 0 failed
 test_derivation.py           45 passed, 0 failed
 test_eval_resume.py          46 passed, 0 failed
 test_safety.py               30 passed, 0 failed
 test_schema.py               27 passed, 0 failed
-TOTAL: 240 passed, 0 failed
+TOTAL: 256 passed, 0 failed
 ```
 
 | Suite | Checks | What it proves |
@@ -613,6 +614,7 @@ TOTAL: 240 passed, 0 failed
 | `test_agent.py` | 62 | The loop, driven by a **scripted fake model** so self-correction, refusal, clarification, the step cap and chart binding are proven every time rather than when the model happens to misbehave. |
 | `test_app.py` | 30 | The Streamlit app headless: startup loading, demo-mode banner, uploads disabled, the question cap including its off-by-one, log privacy, missing sample files. |
 | `test_schema.py` | 27 | The description the model is shown: types, null counts, value hints, date detection. |
+| `test_charts.py` | 16 | The chart picker: a one-row result draws nothing, even when a chart was explicitly asked for, while results with something to compare still get theirs. |
 | `test_derivation.py` | 45 | The derive-in-SQL guard, in both directions -- what it must refuse and what it must leave alone. |
 | `test_eval_resume.py` | 46 | The measurement harness: questions lost to the API are not scored as wrong, `--resume` re-asks only those, and a score over nothing measured reads as `n/a` rather than `0%`. |
 

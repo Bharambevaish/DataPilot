@@ -14,7 +14,7 @@ with.
 | **AI / LLM engineering** | A real tool-calling agent loop, not a prompt in a text box. 5 tools, 14 prompt rules, a 6-step cap, self-correction | "I built the agent loop myself — the model asks for a tool, my code decides whether to run it." |
 | **Backend and data** | DuckDB over CSV/Excel, schema introspection, SQL generation, read-only execution, row caps and timeouts | "Every query is parsed before it runs, and the connection physically cannot write." |
 | **Security thinking** | A parse-tree allowlist instead of a keyword blocklist, three layers of defence, secrets kept out of Git | "A blocklist would pass `WITH x AS (SELECT 1) INSERT …`. A parser catches it." |
-| **Testing** | 240 automated checks, six suites, a scripted fake model so an LLM app can be tested deterministically | "I test the loop without calling the model, so the tests pass or fail for real reasons." |
+| **Testing** | 256 automated checks, seven suites, a scripted fake model so an LLM app can be tested deterministically | "I test the loop without calling the model, so the tests pass or fail for real reasons." |
 | **Measurement and honesty** | Four 30-question benchmarks, two of them held out, with the weaknesses written down | "My unseen number is 76.7%. The 100% is on data I tuned against, so I don't quote it." |
 | **Product sense** | The user sees the SQL, the table and a chart; it refuses what it can't answer and asks when a question is unclear | "If it can't answer, it says so instead of inventing a column." |
 
@@ -112,7 +112,7 @@ the engineering that makes the AI safe to use.
 | Data reading | pandas 3.1 + openpyxl | Reads CSV and multi-sheet Excel, detects dates |
 | Charts | Plotly 7.2 | Interactive charts inside Streamlit, chosen from the shape of the result |
 | Config | python-dotenv + `st.secrets` | `.env` locally, Streamlit secrets in the cloud — no key ever in the code |
-| Testing | 240 checks in six plain-Python suites | No API key needed, so tests run anywhere in seconds |
+| Testing | 256 checks in seven plain-Python suites | No API key needed, so tests run anywhere in seconds |
 | Version control | Git + GitHub, 27 commits | A readable history of how it was built |
 
 ---
@@ -495,17 +495,18 @@ By not calling the model in the tests. The agent tests drive the loop with a
 **scripted fake model** — an object that returns a fixed sequence of tool
 calls — so self-correction, refusal, clarification, the step cap and chart
 binding are proven on every run instead of when the real model happens to
-misbehave. All 240 checks across six suites run with no API key in a few
+misbehave. All 256 checks across seven suites run with no API key in a few
 seconds. The model's *judgement* is measured separately, by the benchmarks.
 
-**31. What do the six test suites cover?**
+**31. What do the seven test suites cover?**
 
 Safety (30) — safe queries run, 18 kinds of dangerous query refused, caps and
 timeouts hold. Agent (62) — the loop with the fake model. App (30) — the
 Streamlit UI headless, including demo mode's off-by-one. Schema (27) — the
 description the model is shown. Derivation (45) — the derive-in-SQL guard in
 both directions. Harness (46) — that questions lost to the API are not scored
-as wrong.
+as wrong. Charts (16) — that a one-row result draws no chart, while results
+with something to compare still get theirs.
 
 **32. How do you keep the API key safe?**
 
@@ -534,7 +535,7 @@ exists.
 **35. How would you deploy this properly?**
 
 Package it in Docker, put the agent behind a FastAPI service, store secrets in
-environment variables or a secret manager, add CI to run the 240 tests on every
+environment variables or a secret manager, add CI to run the 256 tests on every
 push, and give each user their own key or a quota. If the data grew, I would
 point DuckDB at Parquet files or swap in a real warehouse connection — the
 executor is the only file that would change.
@@ -701,7 +702,7 @@ order they will cost you marks.
 | 1 | **No live link.** The README explains how to deploy to Streamlit Cloud, but there is no deployed URL anywhere | The first thing an interviewer says is "can I see it?" A GitHub repo is not a demo | Deploy it and put the URL at the top of the README |
 | 2 | **The architecture diagram is out of date.** `docs/screenshots/10-architecture.png` shows **four** tools and is missing `find_values` | If you show it while saying "five tools", you contradict yourself in front of the interviewer | Regenerate it, or use the diagram on page 3 of this document |
 | 3 | **No demo plan for when the API quota is gone** | Groq allows 200,000 tokens a day. If you demo in the afternoon after practising all morning, the app will not answer | Know that levels 0–2 of the test guide need **no key at all**, and keep the nine screenshots in `docs/screenshots/` on your phone |
-| 4 | **No CI.** 240 tests exist and nothing runs them on push | A reviewer who opens your repo sees tests but no green tick | One GitHub Actions file running the six suites — 20 minutes of work, and it is visible on every commit |
+| 4 | **No CI.** 256 tests exist and nothing runs them on push | A reviewer who opens your repo sees tests but no green tick | One GitHub Actions file running the seven suites — 20 minutes of work, and it is visible on every commit |
 | 5 | **No LICENSE file** | A public repo with no licence is legally "all rights reserved", which looks unconsidered | Add MIT |
 | 6 | **No Dockerfile**, but question 35 says you would use Docker | Do not claim a tool in an answer that is not in the repo if it would take an hour to add | Either add a small Dockerfile, or phrase it as "I would containerise it with Docker" (as the answer here does) |
 | 7 | **No one-line resume entry** for the project | You will need it in the form before the interview | Use the line below |
@@ -712,7 +713,7 @@ order they will cost you marks.
 > **DataPilot — Ask-Your-Data AI agent** (Python, DuckDB, sqlglot, Streamlit,
 > Groq). Built an LLM tool-calling agent that answers plain-English questions
 > about CSV/Excel data by generating and running SQL, with a three-layer safety
-> design (parse-tree allowlist, read-only engine, row and time caps), 240
+> design (parse-tree allowlist, read-only engine, row and time caps), 256
 > automated tests, and a four-set benchmark of 120 hand-written gold queries;
 > **76.7% on a held-out, unseen dataset.**
 
@@ -741,7 +742,7 @@ build it.
 | Unseen accuracy | **76.7%** (23 of 30, Austin food inspections) |
 | Other sets | 100% easy · 83.3% hard · 90.0% CFPB |
 | Total benchmark questions | **120**, all with hand-written gold SQL |
-| Tests | **240** checks, six suites, no API key needed |
+| Tests | **256** checks, seven suites, no API key needed |
 | Agent limits | **5** tools · **6** steps · **1,000** rows · **10** seconds · 10 MB upload |
 | System prompt | 14 rules, 6 worked examples |
 | Model | `openai/gpt-oss-120b` on Groq, temperature 0 |

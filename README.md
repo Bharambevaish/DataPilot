@@ -154,7 +154,11 @@ python tests/test_derivation.py
 python tests/test_eval_resume.py
 ```
 
-All six need **no API key** and run in a few seconds (240 checks, and they pass
+```bash
+python tests/test_charts.py
+```
+
+All seven need **no API key** and run in a few seconds (256 checks, and they pass
 on both Python 3.12 and 3.13):
 
 | Suite | Checks | What it covers |
@@ -165,6 +169,7 @@ on both Python 3.12 and 3.13):
 | `test_schema.py` | 27 | the description the model is shown: types, null counts, value hints, date detection |
 | `test_derivation.py` | 45 | the derive-in-SQL guard, in both directions -- what it must refuse and what it must leave alone |
 | `test_eval_resume.py` | 46 | the evaluation harness: API losses are not scored as wrong, the agent's own step cap still is, `--resume` re-asks only what was lost, and a score over nothing measured reads as `n/a` |
+| `test_charts.py` | 16 | the chart picker: a one-row result draws nothing, in either direction -- and normal results still get their charts |
 
 Add `--live` to `test_agent.py` to also ask the real model five questions,
 including one needing a JOIN and one the data cannot answer.
@@ -506,7 +511,8 @@ DataPilot/
 │   ├── test_app.py          30 checks on the UI, headless, no API key needed
 │   ├── test_schema.py       27 checks on the description the model is shown
 │   ├── test_derivation.py   45 checks on the derive-in-SQL guard, both directions
-│   └── test_eval_resume.py  46 checks on the harness: losses are not scored wrong
+│   ├── test_eval_resume.py  46 checks on the harness: losses are not scored wrong
+│   └── test_charts.py       16 checks on the chart picker, both directions
 ├── docs/
 │   ├── PROJECT_GUIDE.md     the full walkthrough: every file, one question
 │   │                        traced end to end, Windows setup, honest weaknesses

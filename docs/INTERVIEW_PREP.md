@@ -25,7 +25,7 @@ interviewer can ask for any of them.
 | **90.0% (27/30)** | The CFPB held-out set. It *was* unseen; its failures have been read, so it is a tuning set now. |
 | **100% (30/30)** | The easy set. A regression floor, not an achievement -- it has been tuned against freely. |
 | **6 / 1,000 / 10** | Six agent steps maximum, 1,000-row cap on every query, 10-second query timeout. |
-| **240** | Automated checks across six test suites, none of which needs an API key. |
+| **256** | Automated checks across seven test suites, none of which needs an API key. |
 | **5** | Tools the model can call: `list_tables`, `describe_table`, `find_values`, `run_sql`, `make_chart`. |
 
 ---
@@ -312,7 +312,7 @@ with a **scripted fake model**: an object that returns a fixed sequence of tool
 calls. That makes genuinely non-deterministic behaviour deterministic to test
 -- self-correction, refusal, clarification, the step cap, chart binding -- so
 those 62 checks prove the loop every run, instead of when the real model
-happens to misbehave. All 240 checks across six suites run with no API key in a
+happens to misbehave. All 256 checks across seven suites run with no API key in a
 few seconds. The model's *judgement* is measured separately, by the benchmarks.
 
 ### M10. How does the chart get chosen?
@@ -401,7 +401,7 @@ first three need no API key at all.
 6. `streamlit run app.py` and ask the ambiguous one, "which is our best
    product?", so they see it ask back instead of guessing.
 
-Section 7 of the project guide has all six with their real output, plus the
+Section 7 of the project guide has all of them with their real output, plus the
 troubleshooting table for when one of them does not do what it should.
 
 ---
