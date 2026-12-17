@@ -1,7 +1,8 @@
 """
-Build docs/DataPilot-Project-Guide.pdf from the two markdown documents.
+Build the project PDFs from the markdown documents.
 
-    python scripts/build_pdf.py
+    python scripts/build_pdf.py            # both
+    python scripts/build_pdf.py prep       # just the interview handout
 
 What it needs, and why there is no pure-Python route here:
 
@@ -27,13 +28,33 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PDF_DIR = ROOT / "docs" / "pdf"
-OUTPUT = ROOT / "docs" / "DataPilot-Project-Guide.pdf"
 
-# In reading order. The guide explains the project; the prep questions you on it.
-SOURCES = [ROOT / "docs" / "PROJECT_GUIDE.md",
-           ROOT / "docs" / "INTERVIEW_PREP.md"]
-
-TITLE = "DataPilot -- project guide and interview preparation"
+# Two documents are built from this script.
+#
+#   guide -- the long reference: how everything works, how to test it, and the
+#            question bank. Has a cover page and a table of contents.
+#   prep  -- the short handout to actually carry to an interview: the pitch,
+#            the architecture, the results, 52 questions and the gaps to fix.
+#            No cover and no contents; it starts on its title like a leaflet.
+BOOKS = {
+    "guide": {
+        "output": ROOT / "docs" / "DataPilot-Project-Guide.pdf",
+        "sources": [ROOT / "docs" / "PROJECT_GUIDE.md",
+                    ROOT / "docs" / "INTERVIEW_PREP.md"],
+        "title": "DataPilot -- project guide and interview preparation",
+        "css": "print.css",
+        "cover": "title.md",
+        "toc": True,
+    },
+    "prep": {
+        "output": ROOT / "docs" / "DataPilot-Interview-Prep.pdf",
+        "sources": [ROOT / "docs" / "PLACEMENT_PREP.md"],
+        "title": "DataPilot -- Interview Prep",
+        "css": "prep.css",
+        "cover": None,
+        "toc": False,
+    },
+}
 
 PDF_SCRIPT = """
 const {{ chromium }} = require('playwright');
@@ -46,13 +67,16 @@ const {{ chromium }} = require('playwright');
     format: 'A4',
     printBackground: true,
     displayHeaderFooter: true,
-    headerTemplate: '<div></div>',
+    headerTemplate:
+      '<div style="width:100%;font-size:7.5px;color:#8a8a8a;' +
+      'font-family:Helvetica,Arial,sans-serif;padding:0 15mm;">' +
+      '<span>{title}</span></div>',
     footerTemplate:
-      '<div style="width:100%;font-size:8px;color:#777;' +
-      'font-family:Helvetica,Arial,sans-serif;padding:0 16mm;' +
-      'display:flex;justify-content:space-between;">' +
-      '<span>{title}</span><span class="pageNumber"></span></div>',
-    margin: {{ top: '14mm', bottom: '16mm', left: '16mm', right: '16mm' }},
+      '<div style="width:100%;font-size:7.5px;color:#8a8a8a;' +
+      'font-family:Helvetica,Arial,sans-serif;padding:0 15mm;' +
+      'text-align:right;">Page <span class="pageNumber"></span> of ' +
+      '<span class="totalPages"></span></div>',
+    margin: {{ top: '16mm', bottom: '17mm', left: '15mm', right: '15mm' }},
   }});
   await browser.close();
 }})();
@@ -78,10 +102,12 @@ def strip_duplicate_contents(markdown: str) -> str:
     return markdown[:start] + markdown[rest + 1:]
 
 
-def main() -> int:
-    need("pandoc", "Install it with: sudo apt install pandoc")
-    need("node", "Node is needed to drive Chromium through Playwright.")
-    for source in SOURCES + [PDF_DIR / "print.css", PDF_DIR / "title.md"]:
+def build(name: str, book: dict) -> None:
+    """Render one book to PDF."""
+    needed = [*book["sources"], PDF_DIR / book["css"]]
+    if book["cover"]:
+        needed.append(PDF_DIR / book["cover"])
+    for source in needed:
         if not source.exists():
             sys.exit(f"missing: {source.relative_to(ROOT)}")
 
@@ -92,46 +118,65 @@ def main() -> int:
         # opened or moved anywhere without losing its styling.
         head = work / "head.html"
         head.write_text("<style>\n"
-                        + (PDF_DIR / "print.css").read_text(encoding="utf-8")
+                        + (PDF_DIR / book["css"]).read_text(encoding="utf-8")
                         + "\n#title-block-header { display: none; }\n</style>\n",
                         encoding="utf-8")
 
         bodies = []
-        for source in SOURCES:
+        for source in book["sources"]:
             trimmed = work / source.name
             trimmed.write_text(
                 strip_duplicate_contents(source.read_text(encoding="utf-8")),
                 encoding="utf-8")
             bodies.append(str(trimmed))
 
-        cover = work / "title.html"
-        subprocess.run(["pandoc", "-f", "markdown+fenced_divs", "-t", "html5",
-                        str(PDF_DIR / "title.md"), "-o", str(cover)], check=True)
-
+        pandoc = ["pandoc", "-s",
+                  "-f", "markdown+pipe_tables+fenced_divs+task_lists",
+                  "-t", "html5", "--metadata", f"title={book['title']}",
+                  "-H", str(head), *bodies]
+        if book["toc"]:
+            pandoc[2:2] = ["--toc", "--toc-depth=3"]
         body = work / "body.html"
-        subprocess.run(["pandoc", "-s", "--toc", "--toc-depth=3",
-                        "-f", "markdown+pipe_tables", "-t", "html5",
-                        "--metadata", f"title={TITLE}",
-                        "-H", str(head), *bodies, "-o", str(body)], check=True)
-
-        # pandoc puts the table of contents first; the cover page has to go in
-        # front of it, which the template cannot express.
+        subprocess.run([*pandoc, "-o", str(body)], check=True)
         html = body.read_text(encoding="utf-8")
-        if '<nav id="TOC"' not in html:
-            sys.exit("pandoc produced no table of contents -- check --toc")
-        html = html.replace('<nav id="TOC"',
-                            cover.read_text(encoding="utf-8") + '\n<nav id="TOC"', 1)
+
+        if book["cover"]:
+            cover = work / "cover.html"
+            subprocess.run(["pandoc", "-f", "markdown+fenced_divs", "-t", "html5",
+                            str(PDF_DIR / book["cover"]), "-o", str(cover)],
+                           check=True)
+            # pandoc puts the table of contents first; the cover has to go in
+            # front of it, which the template cannot express.
+            if '<nav id="TOC"' not in html:
+                sys.exit("pandoc produced no table of contents -- check --toc")
+            html = html.replace('<nav id="TOC"',
+                                cover.read_text(encoding="utf-8") + '\n<nav id="TOC"',
+                                1)
+
         page = work / "book.html"
         page.write_text(html, encoding="utf-8")
 
         script = work / "topdf.js"
-        script.write_text(PDF_SCRIPT.format(html=page, out=OUTPUT, title=TITLE),
-                          encoding="utf-8")
+        script.write_text(
+            PDF_SCRIPT.format(html=page, out=book["output"], title=book["title"]),
+            encoding="utf-8")
         result = subprocess.run(["node", str(script)], capture_output=True, text=True)
         if result.returncode != 0:
             sys.exit("Chromium could not render the PDF:\n" + result.stderr.strip())
 
-    print(f"wrote {OUTPUT.relative_to(ROOT)}")
+    print(f"wrote {book['output'].relative_to(ROOT)}")
+
+
+def main() -> int:
+    need("pandoc", "Install it with: sudo apt install pandoc")
+    need("node", "Node is needed to drive Chromium through Playwright.")
+
+    wanted = sys.argv[1:] or list(BOOKS)
+    for name in wanted:
+        if name not in BOOKS:
+            sys.exit(f"unknown document '{name}'. Choose from: {', '.join(BOOKS)}")
+    for name in wanted:
+        build(name, BOOKS[name])
     return 0
 
 
