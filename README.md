@@ -475,8 +475,13 @@ DataPilot/
 │   ├── agent.py             the agent loop and the system prompt
 │   ├── charts.py            picks a chart type from the shape of the result
 │   └── logger.py            one JSON line per question, for the logs tab
+├── data/
+│   ├── samples/             the five datasets the sidebar buttons load
+│   └── test_uploads/        three files for testing the upload box: a clean
+│                            CSV, a two-sheet Excel workbook, and a messy one
 ├── scripts/
 │   ├── make_samples.py      generates the two synthetic datasets (fixed seed)
+│   ├── make_test_uploads.py generates the three upload test files (fixed seed)
 │   ├── fetch_covid_sample.py    rebuilds the COVID dataset from its source
 │   ├── fetch_austin_inspections.py  rebuilds the Austin dataset from its source
 │   └── ask.py               ask a question from the command line
