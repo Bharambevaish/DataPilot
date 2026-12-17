@@ -48,9 +48,9 @@ My code then:
 The model never executes anything. It emits a request; my code decides whether
 to honour it. That separation is what makes the safety layers possible.
 
-The four tools are deliberately few: `list_tables`, `describe_table`,
-`run_sql`, `make_chart`. Every one returns a **string**, because a string is
-all the model can read.
+The five tools are deliberately few: `list_tables`, `describe_table`,
+`find_values`, `run_sql`, `make_chart`. Every one returns a **string**, because
+a string is all the model can read.
 
 ## 3. Why DuckDB?
 

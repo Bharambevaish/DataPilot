@@ -1,0 +1,96 @@
+/* Styling for the interview-prep PDF: serif headings, Inter body text,
+   grey-headed tables -- the look of a printed handout rather than a manual. */
+@page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+html { font-size: 10.5pt; }
+body {
+  font-family: Inter, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  line-height: 1.58; color: #1c1c1c; margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-family: "Bitstream Charter", Charter, Georgia, "Times New Roman", serif; }
+h1 {
+  font-size: 25pt; line-height: 1.18; font-weight: 400;
+  margin: 0 0 .5em; letter-spacing: -0.2px;
+}
+h2 {
+  font-size: 16pt; font-weight: 400; margin: 1.7em 0 .55em;
+  page-break-after: avoid; page-break-before: auto; letter-spacing: -0.1px;
+}
+h3 {
+  font-size: 12.5pt; font-weight: 400; margin: 1.45em 0 .5em;
+  page-break-after: avoid; color: #111;
+}
+h2 + p, h3 + p, h2 + table, h3 + table, h2 + ul, h3 + ul { page-break-before: avoid; }
+p { margin: .62em 0; orphans: 3; widows: 3; }
+ul, ol { padding-left: 1.25em; margin: .6em 0; }
+li { margin: .28em 0; orphans: 2; widows: 2; }
+strong { font-weight: 600; }
+.byline { margin: 0 0 2.4em; font-size: 9.5pt; color: #4a4a4a; }
+.byline .chip {
+  background: #f0eee9; border-radius: 11px; padding: .2em .7em;
+  color: #3d3d3d; white-space: nowrap;
+}
+code {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: .84em; background: #f1f0ec; padding: .12em .34em; border-radius: 3px;
+}
+pre {
+  background: #f7f6f3; border: 1px solid #e3e0d8;
+  padding: .7em .9em; border-radius: 4px; margin: .9em 0;
+  white-space: pre-wrap; word-wrap: break-word;
+}
+pre code { background: none; padding: 0; font-size: 8.6pt; line-height: 1.45; }
+blockquote {
+  margin: 1em 0; padding: .1em 0 .1em 1.1em;
+  border-left: 3px solid #c9c4b6; page-break-inside: avoid;
+}
+blockquote p { margin: .55em 0; }
+table {
+  border-collapse: collapse; width: 100%; margin: .9em 0;
+  font-size: 9pt; page-break-inside: avoid;
+}
+th, td {
+  border: 1px solid #ddd9d0; padding: .45em .6em;
+  text-align: left; vertical-align: top;
+}
+th { background: #efede7; font-weight: 500; color: #3a3a3a; }
+hr { border: none; border-top: 1px solid #e0dcd2; margin: 2em 0 1.6em; }
+a { color: #1a1a1a; text-decoration: underline; text-decoration-color: #b9b3a3; }
+
+/* checkbox lists */
+ul.task-list { list-style: none; padding-left: .2em; }
+ul.task-list li { margin: .42em 0; }
+ul.task-list input[type=checkbox] {
+  appearance: none; width: 11px; height: 11px; 
+  border: 1.2px solid #9b968a; border-radius: 2px; margin-right: .55em;
+  display: inline-block; vertical-align: middle; position: relative; top: -1px;
+}
+
+/* the architecture diagram */
+.diagram { margin: 1.1em 0 .4em; page-break-inside: avoid; }
+.dgroup {
+  border: 1px solid #ddd9d0; border-radius: 6px; background: #faf9f6;
+  padding: .65em .7em .75em; margin-bottom: .55em;
+}
+.dgroup-hi { background: #f3f6fb; border-color: #c9d6e8; }
+.dgroup-title {
+  font-size: 8.6pt; font-weight: 600; color: #4b5563;
+  margin-bottom: .55em; letter-spacing: .1px;
+}
+.drow { display: flex; align-items: stretch; gap: .4em; }
+.dbox {
+  flex: 1; background: #fff; border: 1px solid #d8d4ca; border-radius: 5px;
+  padding: .5em .55em; font-size: 8.3pt; line-height: 1.38;
+}
+.dbox b { display: block; font-size: 9pt; margin-bottom: .22em; font-weight: 600; }
+.dbox span { color: #4b5563; }
+.dbox-hi { background: #e8eef9; border-color: #a9bfe0; }
+.darrow {
+  align-self: center; color: #8b8676; font-size: 12pt; padding: 0 .05em;
+}
+.dnote {
+  font-size: 8.3pt; color: #4b5563; margin-top: .5em; font-style: italic;
+}
+.caption {
+  font-size: 8.8pt; color: #6b6b6b; margin: .2em 0 1.2em;
+}

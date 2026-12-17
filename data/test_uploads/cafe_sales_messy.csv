@@ -1,0 +1,181 @@
+bill_no,sold_on,item,quantity,amount,paid_by,served_by
+B1000,02/10/2025,Green Tea,3,Rs.180,UPI,sunita
+B1001,20-Sep-2025,Filter Kaapi,,Rs.210,CASH,Sunita
+B1002,2025-09-25,Cold  Coffee,2,Rs.240,CASH,Sunita
+B1003,2025-09-18,Grean Tea,4,Rs.240,UPI,sunita
+B1004,2025-09-13,cappuccino,4,Rs.600,Card,sunita
+B1005,22/10/2025,Green Tea,1,Rs.60,Cash,Ramesh 
+B1006,2025-10-17,Cold Coffe,2,Rs.240,CASH,sunita
+B1007,23/10/2025,Green Tea,1,Rs.60,UPI,Sunita
+B1008,10/10/2025,Filter Coffee,N/A,Rs.140,upi,Ramesh 
+B1009,22-Sep-2025,COLD COFFEE,4,Rs.480,CASH,sunita
+B1010,2025-10-17,Cold Coffe,3,Rs.360,Cash,Akash
+B1011,2025-09-04,cappuccino,2,Rs.300,UPI,Ramesh 
+B1012,02/10/2025,Cold  Coffee,2,Rs.240,Card,Ramesh
+B1013,29-Sep-2025,Grean Tea,4,Rs.240,Card,Sunita
+B1014,17-Sep-2025,Cold Coffee,4,Rs.480,UPI,Ramesh 
+B1015,2025-09-06,Capuccino,4,Rs.600,upi,Akash
+B1016,2025-09-10,masala chai,2,Rs.80,CASH,Ramesh 
+B1017,15-Sep-2025,Capuccino,2,Rs.300,Card,Akash
+B1018,09/10/2025,Masala Chai,4,Rs.160,Card,Akash
+B1019,2025-10-25,cappuccino,2,Rs.300,Card,Sunita
+B1020,2025-09-01,Cold  Coffee,1,Rs.120,UPI,Ramesh
+B1021,25/10/2025,Masala-Chai,4,Rs.160,upi,Ramesh
+B1022,24-Oct-2025,masala chai,2,Rs.80,upi,sunita
+B1023,29/10/2025,filter coffee,3,Rs.210,CASH,Sunita
+B1024,23-Sep-2025,Filter Coffee,3,Rs.210,Cash,Sunita
+B1025,02-Oct-2025,Cappuccino,4,Rs.600,upi,Akash
+B1026,2025-10-20,masala chai,4,Rs.160,Cash,Sunita
+B1027,2025-10-24,Cold Coffe,3,Rs.360,Cash,Ramesh
+B1028,01/10/2025,Filter Coffee,2,Rs.140,Cash,Akash
+B1029,07-Oct-2025,Grean Tea,1,Rs.60,CASH,Ramesh
+B1030,2025-10-08,filter coffee,4,Rs.280,CASH,Sunita
+B1031,2025-10-14,Capuccino,4,Rs.600,CASH,Ramesh
+B1032,16-Oct-2025,Masala Tea,2,Rs.80,Cash,Ramesh 
+B1033,02/10/2025,cappuccino,3,Rs.450,upi,Sunita
+B1034,29/09/2025,Grean Tea,3,Rs.180,Card,Akash
+B1035,15-Sep-2025,masala chai,1,Rs.40,upi,Akash
+B1036,08/09/2025,Capuccino,4,Rs.600,upi,Ramesh
+B1037,27-Sep-2025,cappuccino,3,Rs.450,Cash,Akash
+B1038,16-Sep-2025,filter coffee,1,Rs.70,upi,sunita
+B1039,16/09/2025,Green Tea,3,Rs.180,upi,Ramesh
+B1040,06-Sep-2025,Filter Kaapi,2,Rs.140,upi,Ramesh 
+B1041,10-Oct-2025,cold coffee,3,Rs.360,Card,Sunita
+B1042,07/09/2025,Filter Kaapi,1,Rs.70,upi,Ramesh
+B1043,2025-10-08,Capuccino,4,Rs.600,Cash,sunita
+B1044,06-Oct-2025,masala chai,2,Rs.80,UPI,Sunita
+B1045,2025-10-12,cappuccino,3,Rs.450,Cash,sunita
+B1046,07/10/2025,masala chai,N/A,Rs.40,Card,Ramesh
+B1047,2025-09-14,Capuccino,2,Rs.300,upi,Akash
+B1048,2025-09-01,green tea,2,Rs.120,upi,Sunita
+B1049,22/09/2025,cold coffee,2,Rs.240,CASH,Sunita
+B1050,21-Sep-2025,Masala Tea,2,Rs.80,UPI,Sunita
+B1051,2025-09-26,cappuccino,2,Rs.300,CASH,Ramesh
+B1052,06-Sep-2025,Filter Coffee,1,Rs.70,CASH,sunita
+B1053,15-Oct-2025,Filter Kaapi,3,Rs.210,upi,sunita
+B1054,2025-10-29,Cold  Coffee,,Rs.240,UPI,Ramesh
+B1055,27-Sep-2025,green tea,4,Rs.240,Card,sunita
+B1056,2025-09-22,masala chai,1,Rs.40,Card,Ramesh 
+B1057,28-Sep-2025,Cold Coffee,1,Rs.120,Cash,Akash
+B1058,07/09/2025,Filter Kaapi,3,Rs.210,Cash,Ramesh
+B1059,12/10/2025,green tea,4,Rs.240,UPI,Ramesh 
+B1060,2025-09-11,green tea,4,Rs.240,Cash,Akash
+B1061,22/10/2025,cappuccino,3,Rs.450,UPI,Sunita
+B1062,2025-10-01,COLD COFFEE,1,Rs.120,UPI,sunita
+B1063,22-Oct-2025,Grean Tea,3,Rs.180,Card,Sunita
+B1064,2025-10-15,cappuccino,2,Rs.300,UPI,Sunita
+B1065,14-Sep-2025,masala chai,4,Rs.160,CASH,Akash
+B1066,17/10/2025,cappuccino,4,Rs.600,Cash,Ramesh 
+B1067,2025-09-25,Masala-Chai,4,Rs.160,Cash,sunita
+B1068,25/10/2025,Cappuccino,,Rs.600,Cash,Akash
+B1069,21-Sep-2025,Filter Kaapi,1,Rs.70,UPI,Ramesh 
+B1070,04-Sep-2025,Cappuccino,3,Rs.450,UPI,Akash
+B1071,2025-09-28,Cappuccino,3,Rs.450,Card,Ramesh
+B1072,2025-09-26,cappuccino,1,Rs.150,Cash,Ramesh 
+B1073,15-Oct-2025,filter coffee,4,Rs.280,CASH,Sunita
+B1074,2025-09-07,cappuccino,1,Rs.150,Card,Akash
+B1075,29/09/2025,masala chai,3,Rs.120,CASH,Ramesh
+B1076,2025-09-20,Cold Coffee,4,Rs.480,UPI,Ramesh
+B1077,2025-09-02,Grean Tea,2,Rs.120,UPI,Ramesh 
+B1078,22/10/2025,cappuccino,4,Rs.600,upi,Akash
+B1079,2025-09-01,Cold  Coffee,1,Rs.120,upi,Akash
+B1080,04/10/2025,Filter Coffee,1,Rs.70,upi,Akash
+B1081,2025-10-09,Cappuccino,3,Rs.450,CASH,Akash
+B1082,11-Sep-2025,cappuccino,3,Rs.450,Card,sunita
+B1083,12-Sep-2025,Cold Coffe,1,Rs.120,UPI,Sunita
+B1084,2025-09-22,Grean Tea,1,Rs.60,Cash,Ramesh 
+B1085,17/09/2025,Capuccino,3,Rs.450,Card,Akash
+B1086,2025-10-22,Green Tea,1,Rs.60,CASH,Sunita
+B1087,18/10/2025,Filter Kaapi,4,Rs.280,Cash,Ramesh 
+B1088,07/10/2025,Filter Coffee,3,Rs.210,UPI,Sunita
+B1089,10/09/2025,COLD COFFEE,2,Rs.240,upi,Akash
+B1090,13-Sep-2025,Masala-Chai,1,Rs.40,upi,Ramesh
+B1091,20/10/2025,COLD COFFEE,2,Rs.240,Card,Sunita
+B1092,2025-09-01,Capuccino,2,Rs.300,UPI,Ramesh
+B1093,04/10/2025,green tea,1,Rs.60,upi,Ramesh 
+B1094,2025-10-07,Filter Coffee,3,Rs.210,UPI,sunita
+B1095,2025-09-27,Capuccino,2,Rs.300,upi,Sunita
+B1096,15/10/2025,Cold Coffe,3,Rs.360,Cash,Ramesh 
+B1097,13/10/2025,Cappuccino,4,Rs.600,UPI,sunita
+B1098,2025-10-23,Grean Tea,3,Rs.180,upi,Ramesh 
+B1099,24-Sep-2025,cold coffee,1,Rs.120,CASH,sunita
+B1100,06/09/2025,Masala Chai,,Rs.40,CASH,sunita
+B1101,17/09/2025,Cold  Coffee,2,Rs.240,CASH,Sunita
+B1102,30/10/2025,Masala Tea,4,Rs.160,upi,Sunita
+B1103,14/10/2025,green tea,1,Rs.60,upi,Sunita
+B1104,10/10/2025,masala chai,2,Rs.80,Card,Ramesh 
+B1105,17-Oct-2025,masala chai,,Rs.80,Card,Ramesh 
+B1106,2025-10-15,Masala Chai,4,Rs.160,CASH,sunita
+B1107,04-Sep-2025,masala chai,4,Rs.160,Cash,Ramesh 
+B1108,2025-10-14,green tea,4,Rs.240,upi,sunita
+B1109,02-Sep-2025,Green Tea,1,Rs.60,UPI,Sunita
+B1110,04-Oct-2025,green tea,1,Rs.60,Cash,Akash
+B1111,14/09/2025,Filter Kaapi,1,Rs.70,Cash,Ramesh
+B1112,2025-10-30,Grean Tea,4,Rs.240,upi,Ramesh 
+B1113,2025-10-14,Masala Chai,4,Rs.160,UPI,Ramesh 
+B1114,08/10/2025,masala chai,1,Rs.40,upi,Sunita
+B1115,2025-09-28,Cappuccino,2,Rs.300,CASH,Sunita
+B1116,04-Sep-2025,Filter Coffee,1,Rs.70,Cash,sunita
+B1117,15-Sep-2025,masala chai,2,Rs.80,upi,Akash
+B1118,20/10/2025,Capuccino,3,Rs.450,Card,sunita
+B1119,05-Sep-2025,filter coffee,1,Rs.70,Cash,Sunita
+B1120,22/10/2025,Masala-Chai,4,Rs.160,Card,sunita
+B1121,24-Sep-2025,COLD COFFEE,4,Rs.480,CASH,Akash
+B1122,2025-09-12,Filter Coffee,4,Rs.280,Card,Ramesh
+B1123,2025-09-20,cold coffee,,Rs.120,CASH,Ramesh 
+B1124,12-Sep-2025,Masala Chai,2,Rs.80,upi,Sunita
+B1125,2025-09-20,Grean Tea,4,Rs.240,Cash,Sunita
+B1126,14-Oct-2025,Capuccino,4,Rs.600,UPI,Ramesh
+B1127,14-Sep-2025,Grean Tea,3,Rs.180,Cash,Sunita
+B1128,2025-10-10,Cold Coffee,1,Rs.120,UPI,sunita
+B1129,2025-10-29,cappuccino,1,Rs.150,upi,Ramesh
+B1130,01-Sep-2025,Filter Kaapi,1,Rs.70,Cash,Sunita
+B1131,19/09/2025,green tea,2,Rs.120,UPI,Ramesh
+B1132,06-Oct-2025,Cold  Coffee,4,Rs.480,UPI,Ramesh
+B1133,21/09/2025,masala chai,4,Rs.160,CASH,Akash
+B1134,14-Sep-2025,Cappuccino,1,Rs.150,Cash,Sunita
+B1135,29/10/2025,Filter Coffee,3,Rs.210,CASH,Ramesh 
+B1136,2025-09-22,cold coffee,3,Rs.360,Card,Akash
+B1137,27/10/2025,Cold Coffe,1,Rs.120,upi,Akash
+B1138,2025-10-18,Grean Tea,1,Rs.60,Card,Sunita
+B1139,2025-10-17,filter coffee,2,Rs.140,UPI,sunita
+B1140,2025-10-15,green tea,1,Rs.60,Card,Akash
+B1141,2025-10-30,COLD COFFEE,,Rs.480,UPI,Akash
+B1142,2025-09-08,green tea,4,Rs.240,CASH,Ramesh
+B1143,03/10/2025,filter coffee,1,Rs.70,Card,Akash
+B1144,27-Sep-2025,cold coffee,2,Rs.240,CASH,Akash
+B1145,01/09/2025,masala chai,1,Rs.40,Card,sunita
+B1146,21/10/2025,green tea,3,Rs.180,UPI,Ramesh 
+B1147,06-Oct-2025,Capuccino,2,Rs.300,CASH,Sunita
+B1148,05-Sep-2025,Masala Tea,3,Rs.120,Cash,sunita
+B1149,16/10/2025,masala chai,4,Rs.160,Card,Ramesh
+B1150,04-Sep-2025,filter coffee,3,Rs.210,CASH,Ramesh
+B1151,2025-10-05,masala chai,3,Rs.120,UPI,sunita
+B1152,2025-10-23,Filter Kaapi,1,Rs.70,upi,sunita
+B1153,29/09/2025,Masala-Chai,,Rs.160,upi,Sunita
+B1154,23-Oct-2025,masala chai,3,Rs.120,UPI,Ramesh
+B1155,2025-10-04,Masala Tea,3,Rs.120,upi,Sunita
+B1156,12/10/2025,Masala Tea,2,Rs.80,UPI,Ramesh
+B1157,2025-10-25,Cappuccino,1,Rs.150,CASH,Sunita
+B1158,26/09/2025,green tea,1,Rs.60,Cash,sunita
+B1159,2025-09-16,cold coffee,4,Rs.480,upi,Ramesh 
+B1160,08/10/2025,cappuccino,4,Rs.600,Cash,Ramesh 
+B1161,23-Sep-2025,Cold Coffe,1,Rs.120,CASH,sunita
+B1162,24-Sep-2025,Cold  Coffee,3,Rs.360,upi,Ramesh 
+B1163,2025-09-18,Green Tea,3,Rs.180,upi,Ramesh 
+B1164,2025-09-22,Capuccino,,Rs.150,CASH,Akash
+B1165,2025-09-11,Masala-Chai,N/A,Rs.80,upi,Sunita
+B1166,23-Oct-2025,green tea,2,Rs.120,upi,Ramesh 
+B1167,08-Sep-2025,filter coffee,1,Rs.70,Card,Akash
+B1168,27/09/2025,Capuccino,2,Rs.300,Card,sunita
+B1169,06/09/2025,Masala Chai,1,Rs.40,Cash,sunita
+B1170,29-Sep-2025,Cappuccino,2,Rs.300,UPI,Ramesh 
+B1171,2025-10-20,Cappuccino,3,Rs.450,CASH,sunita
+B1172,2025-10-16,filter coffee,3,Rs.210,Cash,Ramesh
+B1173,08/09/2025,green tea,1,Rs.60,upi,Ramesh 
+B1174,2025-09-23,Green Tea,4,Rs.240,Card,Akash
+B1175,30-Oct-2025,Filter Coffee,3,Rs.210,Cash,Ramesh
+B1176,13-Sep-2025,Filter Coffee,3,Rs.210,Cash,Ramesh 
+B1177,05-Sep-2025,Cold Coffee,3,Rs.360,upi,Akash
+B1178,02/09/2025,Masala Chai,3,Rs.120,Cash,Ramesh
+B1179,2025-10-16,Cold Coffee,3,Rs.360,Cash,sunita

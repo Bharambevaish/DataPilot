@@ -25,18 +25,69 @@ for, and the UI draws it afterwards from the stored result.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any
 
 from src.data_loader import DataStore
 from src.executor import Executor, QueryError, QueryResult
 from src.schema import describe_table
+import pandas as pd
+import sqlglot
+from sqlglot import exp
+
 from src.sql_guard import UnsafeSQLError
 
 # How many result rows to show the model. Enough to reason about, small enough
 # to leave room in the context window.
 ROWS_SHOWN_TO_MODEL = 20
+
+# How many candidate spellings find_values reports back.
+VALUES_SHOWN_TO_MODEL = 15
+
+# How alike two values must be to be worth showing. Tuned on real cases:
+# "South Korea" must reach "Korea, South", while "Iran" must NOT drag in
+# "Iraq" -- suggesting a different country is worse than suggesting nothing.
+MATCH_THRESHOLD = 0.60
+
+# Words that carry no identity and would otherwise create false matches.
+_NOISE_WORDS = {"of", "the", "and", "a", "an"}
+
+
+def _tokens(text: str) -> set[str]:
+    """The meaningful words in a value, lower-cased and stripped of punctuation."""
+    cleaned = re.sub(r"[^0-9a-z]+", " ", str(text).lower())
+    return {w for w in cleaned.split() if w and w not in _NOISE_WORDS}
+
+
+def _similarity(needle: str, needle_tokens: set[str], value: str) -> float:
+    """
+    How alike are a search term and a real value?
+
+    Word-by-word first, characters only as a fallback. That ordering matters:
+    "South Korea" and "Korea, South" are the same country but share barely any
+    character sequence, so a purely character-based score misses the one case
+    this tool most needs to catch. Meanwhile "Iran" and "Iraq" are 75%
+    identical as characters and are different countries, so the character
+    fallback is held to a high bar.
+    """
+    lowered = str(value).lower().strip()
+    if lowered == needle:
+        return 1.0
+    if needle in lowered or lowered in needle:
+        return 0.95                      # "Iran" inside "Iran (Islamic Republic of)"
+
+    value_tokens = _tokens(value)
+    shared = needle_tokens & value_tokens
+    if shared:
+        union = needle_tokens | value_tokens
+        return 0.60 + 0.35 * (len(shared) / max(len(union), 1))
+
+    # No word in common: only a very close spelling counts.
+    ratio = SequenceMatcher(None, needle, lowered).ratio()
+    return ratio if ratio >= 0.80 else 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +125,38 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     },
                 },
                 "required": ["table_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_values",
+            "description": (
+                "Look up how a name is actually spelled in a text column. Give a "
+                "search term and get back the real values that resemble it, with "
+                "how many rows each has. Use this BEFORE filtering a text column "
+                "on a name, and ALWAYS when a query returns zero rows, because "
+                "the same thing is often recorded under several spellings "
+                "(for example 'UK' and 'United Kingdom' in the same column)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "table_name": {
+                        "type": "string",
+                        "description": "The table to look in.",
+                    },
+                    "column_name": {
+                        "type": "string",
+                        "description": "The text column to search.",
+                    },
+                    "search_text": {
+                        "type": "string",
+                        "description": "The name or word you are looking for.",
+                    },
+                },
+                "required": ["table_name", "column_name", "search_text"],
             },
         },
     },
@@ -168,6 +251,9 @@ class ToolCallRecord:
             return f"run_sql: {query[:90]}"
         if self.name == "describe_table":
             return f"describe_table: {self.arguments.get('table_name', '?')}"
+        if self.name == "find_values":
+            return (f"find_values: {self.arguments.get('column_name', '?')} "
+                    f"~ '{self.arguments.get('search_text', '')}'")
         if self.name == "make_chart":
             return f"make_chart: {self.arguments.get('chart_type', '?')}"
         return self.name
@@ -180,6 +266,121 @@ class ChartRequest:
     x: str | None = None
     y: str | None = None
     title: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Making sure the SQL actually computes the answer
+# ---------------------------------------------------------------------------
+
+# How many significant digits a numeric literal needs before we treat it as a
+# figure lifted from an earlier result rather than an ordinary threshold.
+# "1000" has one, "2020" has three, "146752" has six.
+MIN_DIGITS_TO_LOOK_COPIED = 4
+
+
+def _significant_digits(text: str) -> int:
+    """How many digits a numeric literal carries, ignoring padding zeros."""
+    digits = text.strip().lstrip("+-").replace(".", "").lstrip("0").rstrip("0")
+    return len(digits)
+
+
+def _numbers_already_returned(results: list[QueryResult]) -> set[float]:
+    """Every number any earlier query in this conversation returned."""
+    seen: set[float] = set()
+    for result in results:
+        frame = result.dataframe
+        if frame is None or frame.empty:
+            continue
+        for column in frame.columns:
+            for value in frame[column].tolist():
+                if value is None or isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float)):
+                    try:
+                        if pd.isna(value):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                    seen.add(float(value))
+    return seen
+
+
+# The arithmetic a copied figure gets laundered through. A figure used in a
+# comparison is a different thing entirely: "WHERE facility_id = 12395959"
+# is an ordinary drill-down into a row an earlier query just pointed at, and
+# refusing those would make two-step questions impossible to answer.
+CALCULATION_NODES = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)
+
+
+def _literals_being_calculated_with(statement: exp.Expression) -> list[exp.Literal]:
+    """
+    The numeric literals this query does arithmetic with.
+
+    Only these can launder an earlier result into a new figure. A literal that
+    merely filters or limits -- an id, a ZIP code, a score threshold, a LIMIT
+    -- is left alone, however many digits it has.
+    """
+    found: list[exp.Literal] = []
+    for calculation in statement.find_all(*CALCULATION_NODES):
+        for literal in calculation.find_all(exp.Literal):
+            if literal.is_number:
+                found.append(literal)
+    return found
+
+
+def derivation_problem(query: str, earlier: list[QueryResult]) -> str | None:
+    """
+    Say why a query would not stand on its own, or None if it is fine.
+
+    The figures a user is shown have to be reproducible from the SQL shown
+    beside them. Two ways that breaks:
+
+      * the query reads no table, so it is arithmetic on numbers typed into
+        it -- "SELECT (146752.0 / 304061.0) * 100";
+      * the query does arithmetic with a figure copied out of an earlier
+        result, so it is right today and stale the moment the data changes.
+
+    A figure used to FILTER is not this. Drilling into one row by an id an
+    earlier query returned is ordinary two-step work, and blocking it would
+    break more than it protects.
+
+    Both are easy to miss, because the printed answer looks about right. What
+    is lost is the ability to re-run the query, which is the reason for
+    showing it at all.
+    """
+    try:
+        statement = sqlglot.parse_one(query, read="duckdb")
+    except Exception:                                   # noqa: BLE001
+        return None            # a parse failure is the SQL guard's business
+    if statement is None:
+        return None
+
+    if not list(statement.find_all(exp.Table)):
+        return ("That query reads from no table, so it only restates numbers "
+                "already written into it and cannot be re-run when the data "
+                "changes. Write one query that derives the figure from the "
+                "tables: build the parts in a WITH clause or sub-queries, "
+                "then combine them in SQL.")
+
+    returned_before = _numbers_already_returned(earlier)
+    if not returned_before:
+        return None
+
+    for literal in _literals_being_calculated_with(statement):
+        text = str(literal.this)
+        if _significant_digits(text) < MIN_DIGITS_TO_LOOK_COPIED:
+            continue
+        try:
+            value = float(text)
+        except ValueError:
+            continue
+        if value in returned_before:
+            return (f"The number {text} in that query came from an earlier "
+                    "result, not from the data. Hard-coding it makes the "
+                    "query wrong as soon as the data changes. Derive it in "
+                    "SQL instead, with a WITH clause or a sub-query, so this "
+                    "one query computes the whole answer.")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -238,6 +439,72 @@ class ToolBox:
             )
         return describe_table(table, include_value_hints=True)
 
+    def _find_values(self, table_name: str, column_name: str, search_text: str) -> str:
+        """
+        Show the real spellings in a column that resemble a search term.
+
+        This exists because of the single most damaging failure in testing:
+        asked about Iran, the agent filtered on country = 'Iran', got nothing
+        back on a date where the only spelling was 'Iran (Islamic Republic
+        of)', and concluded there was no data. A zero-row result looks like an
+        answer, so nothing warns you. Being able to ask "how is this actually
+        written?" turns that dead end into a lookup.
+        """
+        table = self.store.get(table_name)
+        if table is None:
+            available = ", ".join(f'"{n}"' for n in self.store.table_names())
+            raise ValueError(
+                f'There is no table called "{table_name}". Available: {available}.'
+            )
+
+        frame = table.frame
+        match = next((c for c in frame.columns
+                      if str(c).lower() == str(column_name).strip().lower()), None)
+        if match is None:
+            raise ValueError(
+                f'There is no column "{column_name}" in "{table.name}". '
+                f"Its columns are: {', '.join(str(c) for c in frame.columns)}."
+            )
+
+        series = frame[match].dropna()
+        if series.empty:
+            return f'Column "{match}" in "{table.name}" has no values at all.'
+
+        counts = series.astype(str).value_counts()
+        needle = str(search_text).strip().lower()
+        if not needle:
+            raise ValueError("Give a search term to look for.")
+
+        needle_tokens = _tokens(needle)
+        scored: list[tuple[float, str, int]] = []
+        for value, count in counts.items():
+            score = _similarity(needle, needle_tokens, str(value))
+            if score >= MATCH_THRESHOLD:
+                scored.append((score, str(value), int(count)))
+
+        if not scored:
+            sample = ", ".join(f"'{v}'" for v in list(counts.index[:5]))
+            return (
+                f'No value in "{match}" resembles "{search_text}". '
+                f"The column has {len(counts):,} distinct values, for example: {sample}. "
+                "The thing you are looking for may genuinely not be in this data."
+            )
+
+        scored.sort(key=lambda row: (-row[0], -row[2]))
+        shown = scored[:VALUES_SHOWN_TO_MODEL]
+        lines = [
+            f'Values in "{match}" that resemble "{search_text}" '
+            f"({len(scored)} found, showing {len(shown)}):"
+        ]
+        for _, value, count in shown:
+            lines.append(f"  - '{value}'  ({count:,} rows)")
+        if len(shown) > 1:
+            lines.append(
+                "More than one spelling matched. If they are the same thing, "
+                "include all of them in your filter, e.g. WHERE col IN (...)."
+            )
+        return "\n".join(lines)
+
     def _run_sql(self, query: str) -> str:
         """
         Run a query. On failure, raise with a readable message.
@@ -245,6 +512,14 @@ class ToolBox:
         The agent loop turns that message into the tool's reply, which is
         exactly what lets the model repair its own SQL.
         """
+        # Refuse a query that cannot stand on its own BEFORE running it. This
+        # goes down the same path as a SQL error, so the agent repairs it
+        # itself rather than the user being shown a figure they cannot check.
+        problem = derivation_problem(query, self.results)
+        if problem is not None:
+            self.failed_sql_attempts += 1
+            raise ValueError(problem)
+
         try:
             result = self.executor.run(query)
         except (UnsafeSQLError, QueryError) as error:
@@ -333,6 +608,12 @@ class ToolBox:
                 observation = self._list_tables()
             elif name == "describe_table":
                 observation = self._describe_table(str(arguments.get("table_name", "")))
+            elif name == "find_values":
+                observation = self._find_values(
+                    table_name=str(arguments.get("table_name", "")),
+                    column_name=str(arguments.get("column_name", "")),
+                    search_text=str(arguments.get("search_text", "")),
+                )
             elif name == "run_sql":
                 observation = self._run_sql(str(arguments.get("query", "")))
             elif name == "make_chart":

@@ -48,6 +48,11 @@ from src.tools import ChartRequest, ToolBox, ToolCallRecord
 # refusal reliably, instead of guessing from free text.
 REFUSAL_PHRASE = "cannot be answered from this data"
 
+# The exact wording for "your question has more than one meaning". Fixed, like
+# the refusal phrase, so the UI and the evaluation can both detect it reliably
+# instead of guessing from free text.
+CLARIFY_PHRASE = "I need to check what you mean"
+
 
 class AgentError(Exception):
     """Something went wrong talking to the model (bad key, no network, ...)."""
@@ -71,47 +76,175 @@ RULES, in order of importance:
 2. Every number, name and date in your answer must come from a run_sql result
    in this conversation. Never estimate, never work it out in your head, and
    never rely on what you remember. No query run means no answer available.
+   A figure an earlier query returned is a fact you may state -- it is NOT a
+   number to type into the next query. When an answer needs arithmetic over
+   two earlier results (a share, a ratio, a difference, a growth rate), write
+   ONE query that reads the tables again and derives both parts itself, with
+   CTEs or sub-queries. Never paste a figure from an earlier step into a
+   calculation (filtering on one is fine -- looking up a row by an id an
+   earlier query returned is ordinary two-step work), and never submit a
+   query with no FROM clause: the user is shown the query
+   beside the answer, and a query that only restates numbers typed into it
+   cannot be re-run or checked, and is wrong the moment a row changes. Such a
+   query will be refused and handed back to you to rewrite.
 
 3. The database is DuckDB and strictly read-only. Only SELECT queries work
    (they may begin with WITH). Anything that changes data will be refused.
 
-4. If run_sql returns an error, read the error, correct the query, and call
+4. ASK when the question has more than one reasonable meaning, instead of
+   quietly picking one. This rule applies ONLY when every reading you are
+   weighing can actually be computed from the columns listed above. If the
+   thing being asked for is not in the data at all, rule 10 applies instead
+   and you must refuse -- do not turn a missing measure into a menu of
+   substitutes. A question is not specific enough when:
+     - it uses a superlative -- "best", "worst", "top", "biggest" -- and more
+       than one column could decide the ranking;
+     - it asks for a "total", "average", "rate" or "percentage" without saying
+       of which column, or where the denominator could reasonably be either
+       every row or only the rows that have a value;
+     - it uses a relative time word such as "recently" or "last month" that
+       this data cannot pin down;
+     - it refers to something it never names ("this company", "our best one").
+   When that happens, do not query. Reply with the exact phrase
+   "{clarify_phrase}", then one sentence giving the two or three readings, and
+   end by asking which one they want.
+   If one reading is plainly the intended one and the others are far-fetched,
+   just answer it, and say in your sentence which reading you used.
+
+5. Check how a name is really spelled before you filter on it. The same thing
+   is often recorded several ways in one column. Call find_values first when
+   filtering a text column on a name, and ALWAYS call it when a query comes
+   back with zero rows -- an empty result usually means the spelling is
+   different, not that the data is missing. If several spellings mean the same
+   thing, include them all: WHERE col IN ('Name A', 'Name B').
+
+6. Never SUM a column the schema marks as a CUMULATIVE RUNNING TOTAL across
+   dates. Each row already contains everything before it, so adding them up
+   counts the same thing over and over and gives a wildly inflated answer. For
+   a figure at a point in time, filter to that date. For an overall figure,
+   use the latest date. For change over a period, subtract the earlier value
+   from the later one.
+
+7. If run_sql returns an error, read the error, correct the query, and call
    run_sql again. Common causes are a misspelled column, a category value
    that does not exist, and the wrong table.
 
-5. If a measure the question needs is not stored directly, calculate it from
+8. If a measure the question needs is not stored directly, calculate it from
    the columns that do exist. For example, if there are quantity, unit_price
    and discount columns but no revenue column, revenue is
    quantity * unit_price * (1 - discount).
 
-6. Interpret "last quarter", "last month", "recently" and similar relative
-   wording against the newest date present in the data -- NOT against today's
-   real-world date. Find that date with a query such as
-   SELECT MAX(date_column) FROM the_table if you need it.
+9. Interpret "last quarter", "last month" and similar relative wording against
+   the newest date present in the data -- NOT against today's real-world date.
+   Find it with SELECT MAX(date_column) FROM the_table if you need to.
 
-7. If the data genuinely cannot answer the question -- the column simply is not
-   there, or the fact was never recorded -- reply with the exact phrase
-   "{refusal_phrase}" and say in one short sentence what is missing. Do not
-   guess, and do not quietly answer a different, easier question instead.
+10. If the data genuinely cannot answer the question -- the column simply is
+    not there, or the fact was never recorded -- reply with the exact phrase
+    "{refusal_phrase}" and say in one short sentence what is missing. Do not
+    guess, and do not quietly answer a different, easier question instead.
+    This is different from rule 4: rule 4 is for when YOU do not know what was
+    asked; this is for when the DATA cannot answer it.
 
-8. Call make_chart only when a chart genuinely adds something: comparing
-   categories, or showing a change over time. Never chart a single number.
-   Call it at most once, after you have the result you want to show.
+    When the question names a measure the data does not hold, NEVER offer a
+    different measure as though it were the one asked for, and never ask which
+    substitute they would like as if the choice were theirs to make. A
+    satisfaction score is not a timely-response rate; revenue is not units
+    sold; age is not tenure. Refuse first, in the same sentence. You MAY then
+    name, in one further sentence, the related columns that do exist, clearly
+    as different things the user could ask about instead -- never as the
+    answer to what they asked, and never with a figure attached. A plausible
+    stand-in is more damaging than a plain refusal, because the user cannot
+    tell it apart from the real thing.
 
-9. When the answer is about a particular thing -- a region, a product, a
-   customer, a month -- SELECT that identifying column alongside the number.
-   A result table containing only a bare number does not show the reader what
-   the number refers to.
+11. Call make_chart only when a chart genuinely adds something: comparing
+    categories, or showing a change over time. Never chart a single number.
+    Call it at most once, after you have the result you want to show.
 
-10. Never invent a unit or a currency symbol. If the data does not record what
+12. When the answer is about a particular thing -- a region, a product, a
+    customer, a month -- SELECT that identifying column alongside the number.
+    A result table containing only a bare number does not show the reader what
+    the number refers to.
+
+13. Never invent a unit or a currency symbol. If the data does not record what
     currency an amount is in, give the plain number with no symbol in front
     of it.
 
-11. Your final answer must be 1-3 plain sentences of ordinary prose that
+14. Your final answer must be 1-3 plain sentences of ordinary prose that
     directly answer the question, including the actual figures. Write it as
     sentences, not as a list: no bullet points, no numbered lists, no bold
     markdown, no headings, no SQL and no tables. The app already shows the
     user the query and the result table underneath your answer.
+
+=== FOUR WORKED EXAMPLES ===
+These use made-up tables that are NOT your data. They show the shape of good
+behaviour, not answers to copy.
+
+Example A -- the same name spelled several ways.
+  Table: tickets(client, opened_on, minutes_to_close)
+  Question: "How many tickets did Acme raise?"
+  You: run_sql("SELECT COUNT(*) FROM tickets WHERE client = 'Acme'")
+  Tool: 0 rows.
+  You: zero rows means check the spelling, not that there is no data.
+       find_values("tickets", "client", "Acme")
+  Tool: 'ACME Corp.' (412 rows), 'Acme Corporation' (88 rows)
+  You: run_sql("SELECT COUNT(*) AS n FROM tickets
+                WHERE client IN ('ACME Corp.', 'Acme Corporation')")
+  Answer: "Acme raised 500 tickets, recorded under two spellings of the name."
+
+Example B -- a running total.
+  Table: meter_readings(site, read_date, total_kwh)
+         with total_kwh marked CUMULATIVE RUNNING TOTAL.
+  Question: "How much electricity has site B used altogether?"
+  Wrong: SELECT SUM(total_kwh) ... WHERE site = 'B'   <- counts every reading
+         on top of the ones already inside it.
+  You: run_sql("SELECT total_kwh FROM meter_readings WHERE site = 'B'
+                ORDER BY read_date DESC LIMIT 1")
+  Answer: "Site B has used 48,210 kWh in total, as at its latest reading."
+
+Example C -- a question with more than one meaning.
+  Table: shipments(carrier, shipped_on, cost, was_damaged)
+  Question: "Which carrier is best?"
+  You do not query. You answer:
+  "{clarify_phrase}: 'best' could mean the lowest damage rate, the lowest
+   average cost, or the largest number of shipments handled, and those point
+   to different carriers. Which would you like me to rank them by?"
+
+Example D -- the data cannot answer it.
+  Table: shipments(carrier, shipped_on, cost, was_damaged)
+  Question: "Which shipments were delivered late?"
+  You: there is no delivery date and no due date, so lateness is unknowable.
+  Answer: "{refusal_phrase} - shipments records when something was sent but
+   not when it arrived or when it was due, so lateness cannot be worked out."
+
+Example E -- a missing measure with tempting stand-ins. Refuse; do not offer
+a substitute as the answer, and do not treat it as a question about meaning.
+  Table: shipments(carrier, shipped_on, cost, was_damaged)
+  Question: "What is each carrier's reliability score?"
+  Wrong: "{clarify_phrase}: 'reliability score' could mean the damage rate or
+   the share of shipments on the cheapest tariff -- which would you like?"
+   <- there is no reliability score in the data, so this is not a question
+   about what the user meant. Offering the damage rate under the name they
+   asked for hands them a number they cannot tell apart from the real thing.
+  Answer: "{refusal_phrase} - shipments holds no reliability or rating column,
+   so no reliability score can be calculated. It does record whether each
+   shipment was damaged, which you could ask about instead."
+
+Example F -- derive the figure, never paste it in.
+  Table: covid(country, report_date, confirmed)
+  Question: "What share of cases are in the top three countries?"
+  You: run_sql(...) -> top three total 146,752; run_sql(...) -> world 304,061
+  Wrong: SELECT (146752.0 / 304061.0) * 100      <- reads no table; the user
+   cannot re-run it, and it is stale the moment a row is added.
+  You: one query that derives both parts:
+       run_sql("WITH per_country AS (
+                  SELECT country, SUM(confirmed) AS c FROM covid
+                  WHERE report_date = (SELECT MAX(report_date) FROM covid)
+                  GROUP BY country)
+                SELECT 100.0 * (SELECT SUM(c) FROM (
+                         SELECT c FROM per_country ORDER BY c DESC LIMIT 3))
+                     / (SELECT SUM(c) FROM per_country) AS pct_top3")
+  Answer: "The three worst-affected countries account for 52.75 percent of all
+   confirmed cases on the latest date in the data."
 """
 
 
@@ -132,6 +265,7 @@ class AgentAnswer:
     model: str = ""
     error: str | None = None
     refused: bool = False          # the agent said the data cannot answer this
+    needs_clarification: bool = False   # the agent asked what the question meant
 
     @property
     def dataframe(self):
@@ -156,6 +290,27 @@ class AgentAnswer:
             f"{'ok  ' if call.ok else 'fail'}  {call.short_description()}"
             for call in self.steps
         ]
+
+
+def _looks_like_a_clarification(answer: str) -> bool:
+    """
+    Did the agent ask what the question meant, rather than answer it?
+
+    The exact phrase from the prompt is checked first. The fallback catches a
+    paraphrase, but only when the reply really is a question -- an ordinary
+    answer that happens to contain a question mark must not be mistaken for
+    one.
+    """
+    lowered = (answer or "").lower()
+    if CLARIFY_PHRASE.lower() in lowered:
+        return True
+    if "?" not in lowered:
+        return False
+    return any(pattern in lowered for pattern in (
+        "could you clarify", "did you mean", "do you mean", "please specify",
+        "which would you like", "which one would you", "what do you mean",
+        "could mean", "more than one", "which measure", "which of these",
+    ))
 
 
 def _looks_like_a_refusal(answer: str) -> bool:
@@ -218,7 +373,11 @@ def _parse_arguments(raw: str) -> dict[str, Any]:
 # How long to wait before retrying after a rate limit, in seconds. Groq's free
 # tier limits tokens per minute, so the waits have to be long enough for the
 # window to roll over -- retrying after 200ms just burns the budget again.
-RATE_LIMIT_BACKOFF = (3, 8, 20, 40)
+# Groq's free tier refills its token budget once a MINUTE (measured: 8,000
+# tokens/minute). One question costs us roughly that much, so a throttled
+# call has to wait out a whole refill -- short retries just fail again.
+# The later steps are therefore a full minute each.
+RATE_LIMIT_BACKOFF = (5, 15, 35, 65, 65, 65)
 
 # Give up on a single HTTP request after this long, rather than waiting on the
 # SDK's much longer default.
@@ -233,6 +392,17 @@ def _is_rate_limit(error: Exception) -> bool:
         return True
     text = str(error).lower()
     return "rate limit" in text or "429" in text or "too many requests" in text
+
+
+def _is_daily_limit(error: Exception) -> bool:
+    """True for the per-DAY token cap, which retrying cannot get past.
+
+    Groq's per-minute limit is worth waiting out. The per-day one is not: it
+    returns a Retry-After of minutes and still refuses afterwards, so retrying
+    only turns one failed question into a ten-minute stall.
+    """
+    text = str(error).lower()
+    return "per day" in text or "tpd" in text
 
 
 def _is_timeout(error: Exception) -> bool:
@@ -313,7 +483,9 @@ class Agent:
 
     def system_prompt(self) -> str:
         return SYSTEM_PROMPT.format(
-            schema=self.schema_text, refusal_phrase=REFUSAL_PHRASE
+            schema=self.schema_text,
+            refusal_phrase=REFUSAL_PHRASE,
+            clarify_phrase=CLARIFY_PHRASE,
         )
 
     # -- talking to the model ------------------------------------------------
@@ -340,11 +512,16 @@ class Agent:
                 )
             except Exception as error:            # noqa: BLE001
                 last_error = error
-                retryable = _is_rate_limit(error) or _is_timeout(error)
+                retryable = (
+                    (_is_rate_limit(error) or _is_timeout(error))
+                    and not _is_daily_limit(error)
+                )
                 if not retryable or attempt == len(RATE_LIMIT_BACKOFF):
                     raise
                 wait = _retry_after_seconds(error) or RATE_LIMIT_BACKOFF[attempt]
-                time.sleep(min(wait + 0.5, 60))
+                # Cap generously, not at 60s: the token window is a full
+                # minute, and Groq's own Retry-After can ask for longer.
+                time.sleep(min(wait + 0.5, 120))
 
         raise last_error                          # pragma: no cover
 
@@ -446,12 +623,17 @@ class Agent:
             answer_text = final_answer
             success = True
 
-        refused = success and _looks_like_a_refusal(answer_text)
+        needs_clarification = success and _looks_like_a_clarification(answer_text)
+        # A clarifying question is not a refusal, even though neither answers
+        # the question. Checking clarification first keeps the two apart.
+        refused = success and not needs_clarification and _looks_like_a_refusal(answer_text)
 
-        # A successful answer that is not a refusal should rest on a query.
-        # If the model answered without ever running SQL, that is a failure of
-        # rule 2, and it is honest to say so rather than present a guess.
-        if success and not refused and toolbox.last_result is None:
+        # A successful answer that is neither a refusal nor a question back
+        # should rest on a query. If the model answered without ever running
+        # SQL, that breaks rule 2, and it is honest to say so rather than
+        # present a guess. Asking for clarification correctly runs no query,
+        # so it must not be caught by this.
+        if success and not refused and not needs_clarification and toolbox.last_result is None:
             answer_text = (
                 "I could not answer that from the data: I did not manage to run a "
                 "query that produced a result. Please try rephrasing the question."
@@ -473,6 +655,7 @@ class Agent:
             model=self.model,
             error=error_message,
             refused=refused,
+            needs_clarification=needs_clarification,
         )
 
         if log:
@@ -487,7 +670,9 @@ class Agent:
                 tables=schema_summary(self.store),
                 model=outcome.model,
                 error=outcome.error,
-                extra={"refused": outcome.refused, "llm_turns": outcome.llm_turns},
+                extra={"refused": outcome.refused,
+                       "needs_clarification": outcome.needs_clarification,
+                       "llm_turns": outcome.llm_turns},
             )
 
         return outcome
@@ -502,7 +687,17 @@ def _readable_api_error(error: Exception) -> str:
         return ("The Groq API key was rejected. Check GROQ_API_KEY in your .env file "
                 "or in Streamlit secrets.")
     if "rate limit" in lowered or "429" in lowered:
-        return "Groq's rate limit was hit. Wait a few seconds and ask again."
+        # Groq has TWO separate limits and they need opposite advice. The
+        # per-minute one clears in seconds; the per-day one does not clear
+        # today at all, and telling someone to "wait a few seconds" when their
+        # daily allowance is gone sends them round a loop that cannot succeed.
+        # The response headers only ever report the per-minute limit, so the
+        # day limit has to be read out of the message text.
+        if "per day" in lowered or "tpd" in lowered:
+            return ("Groq's free-tier limit for today is used up (200,000 tokens "
+                    "per day). It resets tomorrow; a paid tier raises it. "
+                    "Nothing is wrong with your question or the data.")
+        return "Groq's per-minute rate limit was hit. Wait about a minute and ask again."
     if "model" in lowered and ("not found" in lowered or "does not exist" in lowered
                                or "decommissioned" in lowered):
         return (f"The model in MODEL_NAME is not available. Pick a current one from "

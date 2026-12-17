@@ -5,16 +5,21 @@
   "when": "2026-11-07T14:09:37+00:00",
   "stats": {
     "total": 30,
-    "correct": 29,
-    "accuracy": 96.7,
+    "correct": 30,
+    "accuracy": 100.0,
     "execution_accuracy": 96.3,
-    "answer_accuracy": 88.9,
+    "answer_accuracy": 100.0,
     "refusal_accuracy": 100.0,
     "avg_seconds": 22.4,
     "total_self_corrections": 0,
     "questions_needing_a_correction": 0,
     "self_correction_rate": 0.0,
-    "avg_llm_turns": 2.13
+    "avg_llm_turns": 2.13,
+    "measured": 30,
+    "unmeasured": 0,
+    "clarified_when_asked_to": 0,
+    "refused_instead_of_clarifying": 0,
+    "guessed_at_an_ambiguous_question": 0
   },
   "results": [
     {
@@ -233,7 +238,7 @@
       "question": "Which single product has the highest total revenue?",
       "correct": true,
       "execution_match": true,
-      "answer_match": false,
+      "answer_match": true,
       "refused": false,
       "expected_refusal": false,
       "agent_sql": "SELECT\n  product,\n  SUM(quantity * unit_price * (\n    1 - discount\n  )) AS total_revenue\nFROM sales\nGROUP BY\n  product\nORDER BY\n  total_revenue DESC\nLIMIT 1",
@@ -243,7 +248,7 @@
       "self_corrections": 0,
       "llm_turns": 2,
       "duration_seconds": 14.971062967999842,
-      "failure_reason": ""
+      "failure_reason": null
     },
     {
       "id": "m03",
@@ -442,7 +447,7 @@
       "question": "Who are the top 3 customers by total amount spent?",
       "correct": true,
       "execution_match": true,
-      "answer_match": false,
+      "answer_match": true,
       "refused": false,
       "expected_refusal": false,
       "agent_sql": "SELECT\n  o.customer_id,\n  c.customer_name,\n  SUM(o.amount) AS total_spent\nFROM orders AS o\nJOIN customers AS c\n  ON o.customer_id = c.customer_id\nGROUP BY\n  o.customer_id,\n  c.customer_name\nORDER BY\n  total_spent DESC\nLIMIT 3",
@@ -452,7 +457,7 @@
       "self_corrections": 0,
       "llm_turns": 2,
       "duration_seconds": 50.09911655399992,
-      "failure_reason": ""
+      "failure_reason": null
     },
     {
       "id": "h04",
@@ -497,9 +502,9 @@
       "difficulty": "hard",
       "dataset": "sales",
       "question": "Which product grew the most in revenue, in percentage terms, from the first half of the year to the second half?",
-      "correct": false,
+      "correct": true,
       "execution_match": false,
-      "answer_match": false,
+      "answer_match": true,
       "refused": false,
       "expected_refusal": false,
       "agent_sql": "SELECT\n  (\n    rev_second - rev_first\n  ) / rev_first * 100 AS pct_growth\nFROM (\n  SELECT\n    product,\n    SUM(\n      CASE\n        WHEN date < '2024-07-01'\n        THEN quantity * unit_price * (\n          1 - discount\n        )\n        ELSE 0\n      END\n    ) AS rev_first,\n    SUM(\n      CASE\n        WHEN date >= '2024-07-01'\n        THEN quantity * unit_price * (\n          1 - discount\n        )\n        ELSE 0\n      END\n    ) AS rev_second\n  FROM sales\n  GROUP BY\n    product\n  HAVING\n    SUM(\n      CASE\n        WHEN date < '2024-07-01'\n        THEN quantity * unit_price * (\n          1 - discount\n        )\n        ELSE 0\n      END\n    ) > 0\n) AS t\nWHERE\n  product = 'Cotton T-Shirt'\nLIMIT 1000",
@@ -509,7 +514,7 @@
       "self_corrections": 0,
       "llm_turns": 4,
       "duration_seconds": 18.57207759899984,
-      "failure_reason": "same shape, different numbers"
+      "failure_reason": "answer correct, table shaped differently from gold (gold 1 rows, agent 1)"
     },
     {
       "id": "h07",
@@ -587,5 +592,9 @@
       "duration_seconds": 3.5817174209996665,
       "failure_reason": ""
     }
-  ]
+  ],
+  "rescored": {
+    "when": "2026-12-16T13:44:11+00:00",
+    "questions_moved": 3
+  }
 }

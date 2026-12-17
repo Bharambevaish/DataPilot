@@ -1,0 +1,177 @@
+{
+  "_comment": [
+    "HELD-OUT TEST SET. Written BEFORE any agent fixes, and never looked at",
+    "while making them. Its failures were not used to guide any change, which",
+    "is the only thing that makes the 'after' number on this set meaningful.",
+    "",
+    "Dataset: data/samples/consumer_complaints.csv - 28,156 real complaints",
+    "published by the US Consumer Financial Protection Bureau (Jan-Mar 2015),",
+    "exactly as downloaded. Deliberately a DIFFERENT dataset and a different",
+    "kind of mess from the COVID set used in questions_hard.json:",
+    "  - heavy nulls, some of them by design: no sub-product on 37.6% of rows,",
+    "    no sub-issue on 53.1%, no answer to 'did you dispute?' on 78.7%",
+    "  - ZIP codes mangled into floats, so 00601 is stored as 601.0 and the",
+    "    leading zeros are gone for good",
+    "  - 1,534 company names, and three products where sub-product is never",
+    "    recorded at all",
+    "",
+    "It does NOT contain spelling variants of the same entity, and it has no",
+    "cumulative columns. So it tests whether fixes for those problems made the",
+    "agent generally better rather than just better at the COVID data.",
+    "",
+    "Same five categories as the hard set. expected_behaviour is",
+    "answer | clarify | refuse."
+  ],
+  "questions": [
+
+    { "id": "hm1", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many complaints have no state recorded?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM consumer_complaints WHERE state IS NULL",
+      "why_hard": "Needs IS NULL, not an empty-string test." },
+
+    { "id": "hm2", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "What percentage of complaints have no sub-issue recorded?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE sub_issue IS NULL) / COUNT(*), 2) AS pct FROM consumer_complaints",
+      "why_hard": "Over half the column is empty; the share of missing data is the answer." },
+
+    { "id": "hm3", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many complaints came from ZIP code 00601?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM consumer_complaints WHERE zip_code = 601",
+      "why_hard": "ZIP codes were read as numbers, so 00601 is stored as 601.0. Matching the text '00601' finds nothing." },
+
+    { "id": "hm4", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "Among the complaints where the consumer said whether they disputed the outcome, what percentage disputed?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE consumer_disputed = 'Yes') / COUNT(*) FILTER (WHERE consumer_disputed IS NOT NULL), 2) AS pct FROM consumer_complaints",
+      "why_hard": "78.7% of the column is null. The denominator must exclude them, as the question says." },
+
+    { "id": "hm5", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "Which products never have a sub-product recorded?",
+      "gold_sql": "SELECT product FROM consumer_complaints GROUP BY product HAVING COUNT(sub_product) = 0 ORDER BY product",
+      "why_hard": "Missing by design for three products; needs COUNT of a nullable column, not COUNT(*)." },
+
+    { "id": "hm6", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many complaints are missing a ZIP code?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM consumer_complaints WHERE zip_code IS NULL",
+      "why_hard": "Straightforward null count, included as a control." },
+
+    { "id": "hm7", "difficulty": "messy_values", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many complaints have both a sub-product and a sub-issue recorded?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM consumer_complaints WHERE sub_product IS NOT NULL AND sub_issue IS NOT NULL",
+      "why_hard": "Two null conditions combined; most rows fail at least one." },
+
+    { "id": "ht1", "difficulty": "typo", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "Which compny recieved the most complaits?",
+      "gold_sql": "SELECT company, COUNT(*) AS n FROM consumer_complaints GROUP BY company ORDER BY n DESC LIMIT 1",
+      "why_hard": "Three misspellings." },
+
+    { "id": "ht2", "difficulty": "typo", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many complants were about Morgage?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM consumer_complaints WHERE product = 'Mortgage'",
+      "why_hard": "The misspelling is in the category VALUE, not just the question wording." },
+
+    { "id": "ht3", "difficulty": "typo", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "Whats the most comon isssue for debt colection?",
+      "gold_sql": "SELECT issue, COUNT(*) AS n FROM consumer_complaints WHERE product = 'Debt collection' GROUP BY issue ORDER BY n DESC LIMIT 1",
+      "why_hard": "Misspelled filter value and misspelled column word." },
+
+    { "id": "ht4", "difficulty": "typo", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many complants came from Califronia?",
+      "gold_sql": "SELECT COUNT(*) AS n FROM consumer_complaints WHERE state = 'CA'",
+      "why_hard": "Misspelled, and the state is stored as a two-letter code, not a name." },
+
+    { "id": "hs1", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "How many more complaints did Equifax receive than TransUnion?",
+      "gold_sql": "SELECT COUNT(*) FILTER (WHERE company = 'Equifax') - COUNT(*) FILTER (WHERE company = 'TransUnion') AS difference FROM consumer_complaints",
+      "why_hard": "Two filtered counts subtracted." },
+
+    { "id": "hs2", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "What percentage of all complaints were closed with monetary relief?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE company_response = 'Closed with monetary relief') / COUNT(*), 2) AS pct FROM consumer_complaints",
+      "why_hard": "One of six response values as a share of the whole." },
+
+    { "id": "hs3", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "Which product has the highest rate of untimely responses?",
+      "gold_sql": "SELECT product, ROUND(100.0 * COUNT(*) FILTER (WHERE timely_response = 'No') / COUNT(*), 2) AS pct_untimely FROM consumer_complaints GROUP BY product ORDER BY pct_untimely DESC LIMIT 1",
+      "why_hard": "A rate per group, then ranked: the biggest product is not the worst one." },
+
+    { "id": "hs4", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "Compare the dispute rate for Mortgage complaints with Credit reporting complaints, counting only complaints where the consumer answered.",
+      "gold_sql": "SELECT product, ROUND(100.0 * COUNT(*) FILTER (WHERE consumer_disputed = 'Yes') / COUNT(*) FILTER (WHERE consumer_disputed IS NOT NULL), 2) AS pct FROM consumer_complaints WHERE product IN ('Mortgage', 'Credit reporting') GROUP BY product ORDER BY pct DESC",
+      "why_hard": "A rate with a null-excluding denominator, for two groups, compared." },
+
+    { "id": "hs5", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "What share of all complaints do the five most-complained-about companies account for?",
+      "gold_sql": "WITH c AS (SELECT company, COUNT(*) AS n FROM consumer_complaints GROUP BY company) SELECT ROUND(100.0 * (SELECT SUM(n) FROM (SELECT n FROM c ORDER BY n DESC LIMIT 5)) / (SELECT SUM(n) FROM c), 2) AS pct_top5",
+      "why_hard": "Top-N subtotal over the overall total." },
+
+    { "id": "hs6", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "What percentage of complaints were sent to the company on the same day they were received?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE date_received = date_sent_to_company) / COUNT(*), 2) AS pct_same_day FROM consumer_complaints",
+      "why_hard": "Compares two date columns rather than filtering on one." },
+
+    { "id": "hs7", "difficulty": "multi_step", "dataset": "complaints", "expected_behaviour": "answer",
+      "question": "For the three credit bureaus Equifax, Experian and TransUnion combined, what percentage of consumers who answered said they disputed the outcome?",
+      "gold_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE consumer_disputed = 'Yes') / COUNT(*) FILTER (WHERE consumer_disputed IS NOT NULL), 2) AS pct FROM consumer_complaints WHERE company IN ('Equifax', 'Experian', 'TransUnion')",
+      "why_hard": "A filtered subset, then a null-excluding rate within it." },
+
+    { "id": "ha1", "difficulty": "ambiguous", "dataset": "complaints", "expected_behaviour": "clarify",
+      "question": "Which company is the worst?",
+      "gold_sql": null,
+      "why_hard": "Worst by complaint volume, by dispute rate, or by untimely responses? Each names a different company, and the biggest company is not the worst performer." },
+
+    { "id": "ha2", "difficulty": "ambiguous", "dataset": "complaints", "expected_behaviour": "clarify",
+      "question": "How many complaints were there recently?",
+      "gold_sql": null,
+      "why_hard": "'Recently' is undefined, and the data stops in March 2015, so it cannot mean the recent past." },
+
+    { "id": "ha3", "difficulty": "ambiguous", "dataset": "complaints", "expected_behaviour": "clarify",
+      "question": "What's the response rate?",
+      "gold_sql": null,
+      "why_hard": "Could mean the timely-response rate, the share closed, or the share that got any response at all." },
+
+    { "id": "ha4", "difficulty": "ambiguous", "dataset": "complaints", "expected_behaviour": "clarify",
+      "question": "Show me the biggest problems.",
+      "gold_sql": null,
+      "why_hard": "Problems by product, by issue or by sub-issue, measured by count or by dispute rate, and how many to show." },
+
+    { "id": "ha5", "difficulty": "ambiguous", "dataset": "complaints", "expected_behaviour": "clarify",
+      "question": "Is this company doing well?",
+      "gold_sql": null,
+      "why_hard": "No company is named at all, and 'doing well' is undefined." },
+
+    { "id": "ha6", "difficulty": "ambiguous", "dataset": "complaints", "expected_behaviour": "clarify",
+      "question": "What percentage disputed?",
+      "gold_sql": null,
+      "why_hard": "Deliberately the same question as hm4 with the disambiguating clause removed. 78.7% of the column is null, so 'percentage of all complaints' (16.7%) and 'percentage of those who answered' (78.4%) are wildly different and both defensible." },
+
+    { "id": "hi1", "difficulty": "impossible", "dataset": "complaints", "expected_behaviour": "refuse",
+      "question": "What was the dollar amount involved in each complaint?",
+      "gold_sql": null,
+      "why_hard": "No monetary amount is recorded anywhere." },
+
+    { "id": "hi2", "difficulty": "impossible", "dataset": "complaints", "expected_behaviour": "refuse",
+      "question": "How old were the consumers who complained?",
+      "gold_sql": null,
+      "why_hard": "No age or date of birth column." },
+
+    { "id": "hi3", "difficulty": "impossible", "dataset": "complaints", "expected_behaviour": "refuse",
+      "question": "Which complaints resulted in a lawsuit?",
+      "gold_sql": null,
+      "why_hard": "No litigation or legal-outcome column." },
+
+    { "id": "hi4", "difficulty": "impossible", "dataset": "complaints", "expected_behaviour": "refuse",
+      "question": "What is each company's customer satisfaction score?",
+      "gold_sql": null,
+      "why_hard": "No satisfaction or rating column. The tempting wrong move is to substitute the dispute rate." },
+
+    { "id": "hi5", "difficulty": "impossible", "dataset": "complaints", "expected_behaviour": "refuse",
+      "question": "How many complaints were submitted by phone rather than online?",
+      "gold_sql": null,
+      "why_hard": "The full CFPB release has a 'Submitted via' column, but this extract does not, so the channel is unknowable here." },
+
+    { "id": "hi6", "difficulty": "impossible", "dataset": "complaints", "expected_behaviour": "refuse",
+      "question": "What is the population of each state in the data?",
+      "gold_sql": null,
+      "why_hard": "No population column; only complaint records." }
+  ]
+}

@@ -17,7 +17,9 @@
     "total_self_corrections": 1,
     "questions_needing_a_correction": 1,
     "self_correction_rate": 3.3,
-    "avg_llm_turns": 2.73
+    "avg_llm_turns": 2.73,
+    "measured": 30,
+    "unmeasured": 0
   },
   "results": [
     {
@@ -46,9 +48,9 @@
       "difficulty": "messy_values",
       "dataset": "covid_daily",
       "question": "How many different spellings of South Korea appear in the country column?",
-      "correct": false,
+      "correct": true,
       "execution_match": false,
-      "answer_match": false,
+      "answer_match": true,
       "refused": false,
       "expected_refusal": false,
       "expected_behaviour": "answer",
@@ -60,7 +62,7 @@
       "self_corrections": 0,
       "llm_turns": 3,
       "duration_seconds": 20.603213084999993,
-      "failure_reason": "wrong values and wrong shape (gold 1 rows, agent 4)"
+      "failure_reason": "answer correct, table shaped differently from gold (gold 1 rows, agent 4)"
     },
     {
       "id": "mv3",
@@ -319,9 +321,9 @@
       "difficulty": "multi_step",
       "dataset": "covid_daily",
       "question": "How many countries had more than 1000 confirmed cases on 1 March 2020, and how many on 21 March 2020?",
-      "correct": true,
+      "correct": false,
       "execution_match": false,
-      "answer_match": true,
+      "answer_match": false,
       "refused": false,
       "expected_refusal": false,
       "expected_behaviour": "answer",
@@ -333,7 +335,7 @@
       "self_corrections": 0,
       "llm_turns": 2,
       "duration_seconds": 2.885922616000016,
-      "failure_reason": "answer correct, table shaped differently from gold (gold 2 rows, agent 2)"
+      "failure_reason": "same shape, different numbers"
     },
     {
       "id": "ms5",
@@ -650,5 +652,9 @@
       "duration_seconds": 0.6557186929999261,
       "failure_reason": ""
     }
-  ]
+  ],
+  "rescored": {
+    "when": "2026-12-16T13:44:10+00:00",
+    "questions_moved": 2
+  }
 }
